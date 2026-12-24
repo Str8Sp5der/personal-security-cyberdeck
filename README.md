@@ -2,6 +2,10 @@
 
 A staged, documented build of a Raspberry Pi 400 based portable security lab. The Pi hosts a private Wi-Fi network, shares authorized uplinks when available, and provides a lightweight local control center. NFC experiments, authorized Wi-Fi diagnostics, and an Android companion are planned extensions.
 
+## For contributors and agents
+
+Read [`AGENTS.md`](AGENTS.md) first for change and safety expectations, then [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the current service and API design. The [build journal](docs/BUILD_JOURNAL.md) is the project record for verified state, decisions, issues, learning, and AI use.
+
 ## Hardware and current state
 
 - Raspberry Pi 400, Raspberry Pi OS 64-bit, NetworkManager
@@ -11,13 +15,12 @@ A staged, documented build of a Raspberry Pi 400 based portable security lab. Th
 - Local control center: `http://10.42.0.1:8080`
 - Control center runs as a constrained, unprivileged Linux service account
 
-The project journal records what has been verified, unresolved issues, skills practiced, and how AI contributed. See [docs/BUILD_JOURNAL.md](docs/BUILD_JOURNAL.md).
-
 ## Repository layout
 
 - `server.py` — small Python standard-library HTTP/API service
 - `ui/` — dependency-free browser interface
 - `deploy/` — systemd unit and narrowly scoped Polkit rule
+- `docs/ARCHITECTURE.md` — runtime, API, and deployment assumptions
 - `docs/BUILD_JOURNAL.md` — build log and issue tracker
 
 ## Security and scope

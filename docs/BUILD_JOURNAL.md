@@ -205,3 +205,9 @@ If it does not boot or the install is too old, choose and install a current Rasp
 - Added ignore rules for local credentials, environment files, Python caches, and logs. SSH keys remain outside the repository under the workspace's `work/ssh/` folder.
 - Skills practiced: Git repository organization, secret hygiene, and documenting a deployable service.
 - AI use: organized existing implementation and build notes into a contributor-readable project; verified the secret exclusions before staging.
+
+### Entry 21 — Public repo and agent onboarding docs
+- The project is now public at `https://github.com/Str8Sp5der/personal-security-cyberdeck`, with local `main` tracking `origin/main`.
+- Added agent/contributor instructions and a current architecture/API overview so future local and cloud agents can understand the service before making changes.
+- Skills practiced: documenting system boundaries, API contracts, and collaborative Git workflow.
+- AI use: converted the existing implementation and verified device assumptions into contributor-facing documentation. No code behavior changed in this documentation pass.

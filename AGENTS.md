@@ -1,10 +1,14 @@
 # Agent and contributor instructions
 
-This file is the starting point for any human or AI agent working in this repository. Read it before changing code. Then read `README.md`, `docs/ARCHITECTURE.md`, and the current end of `docs/BUILD_JOURNAL.md`.
+This file is the starting point for any human or AI agent working in this repository. Read it before changing code. Then read `README.md`, `docs/ARCHITECTURE.md`, `docs/PI_ACCESS.md`, and the current end of `docs/BUILD_JOURNAL.md`.
 
 ## Project intent
 
 Build a lightweight, personal Raspberry Pi 400 security lab with an offline-capable private AP, authorized saved Wi-Fi uplinks, a local control center, and later NFC and authorized Wi-Fi experiments. The phone and Retroid Pocket 5 are clients first. Treat any compute offload as a separate future feature with an explicit protocol.
+
+## Live Pi access
+
+For authorized SSH access, read `docs/PI_ACCESS.md`. The repo contains no key or device credentials. Never copy the private key into Git, a prompt, or an untrusted/cloud runtime. Public repository access does not imply live-device authorization.
 
 ## Current implementation
 
@@ -12,6 +16,7 @@ Build a lightweight, personal Raspberry Pi 400 security lab with an offline-capa
 - `ui/` is static HTML/CSS/JavaScript with no frontend build step.
 - `deploy/` has the systemd unit and Polkit allowlist.
 - `docs/ARCHITECTURE.md` describes the runtime, API, and deployment assumptions.
+- `docs/PI_ACCESS.md` explains the owner-provisioned local SSH path and access limits.
 - `docs/BUILD_JOURNAL.md` is the authoritative project history, decisions, issue tracker, learning notes, and AI-use record.
 
 ## Change workflow

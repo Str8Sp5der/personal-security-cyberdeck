@@ -21,6 +21,7 @@ Read [`AGENTS.md`](AGENTS.md) first for change and safety expectations, then [`d
 - `ui/` — dependency-free browser interface
 - `deploy/` — systemd unit and narrowly scoped Polkit rule
 - `docs/ARCHITECTURE.md` — runtime, API, and deployment assumptions
+- `docs/PI_ACCESS.md` — authorized local SSH access and trust boundaries
 - `docs/BUILD_JOURNAL.md` — build log and issue tracker
 
 ## Security and scope

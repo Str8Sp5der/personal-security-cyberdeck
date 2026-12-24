@@ -220,3 +220,9 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - This resolves the protected-AP activation issue. Phone/Retroid association, DHCP, DNS, and client internet remain open as I-04; they require a physical client check.
 - Skills practiced: Polkit authorization debugging, SSH forwarding, and verifying an asynchronous service/API workflow.
 - AI use: performed and recorded the remote checks through the authorized SSH setup; no credentials were logged or added to Git.
+
+### Entry 23 — Pi access guide for future agents
+- Added `docs/PI_ACCESS.md` with the authorized local SSH command pattern, sibling key/known-host locations, strict host-key verification expectations, and the current `z` account privilege debt.
+- The private key and known-host database remain outside Git. The guide clarifies that a public checkout alone does not grant live Pi access and cloud agents need an owner-approved secure network path and separately provisioned credentials.
+- Skills practiced: documenting secure handoff and separating repository collaboration from device authorization.
+- AI use: wrote a reproducible access guide from the existing trusted SSH configuration without copying key material or passwords into the repository.

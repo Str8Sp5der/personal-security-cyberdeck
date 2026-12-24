@@ -38,7 +38,7 @@ No external Python packages or frontend build chain are required by the current 
 
 ## Roadmap
 
-1. Validate AP settings changes and client internet access from a phone/Retroid.
+1. Validate client DHCP, DNS, and internet access from a phone/Retroid.
 2. Improve uplink onboarding and report unsupported WPA-Enterprise networks clearly.
 3. Add operational checks and safer AP change rollback.
 4. Bring up PN532 on a supported interface and document safe read/write experiments.

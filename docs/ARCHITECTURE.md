@@ -23,7 +23,7 @@ The Raspberry Pi 400 is the host. The Netgear A7000 is currently `wlan1` and hos
 `server.py` uses only Python's standard library plus the Raspberry Pi OS `python3-dbus` binding. It has these main areas:
 
 - `run`, `nm_objects`, and profile helpers: fixed-argument local commands and NetworkManager D-Bus operations.
-- `scan_networks`, `_iw_link`, `_ap_clients`, and `status_payload`: current wireless and client state.
+- `scan_networks`, `_iw_link`, `_ap_clients`, and `status_payload`: current wireless and client state. Client rows are limited to currently associated `wlan1` stations; the service enriches them from DHCP leases when readable, then `/proc/net/arp` for IP/MAC data. It does not need read access to NetworkManager's root-only state directory.
 - `UplinkSelector`: every 35 seconds scans and considers only saved profiles with autoconnect enabled. Higher profile priority wins. Equal-priority switching needs a signal improvement of 22 percentage points. It requires two consecutive observations and has a 60-second switch cooldown. Manual mode disables proactive switching.
 - `Handler`: static file serving, session login, same-origin guarded mutations, and JSON API.
 - `_restart_ap`: applies a brief delayed down/up to `cyberdeck-ap` after an AP setting change; client disconnection is expected.
@@ -68,3 +68,4 @@ The systemd unit expects the source at `/opt/cyberdeck-control/server.py`, UI at
 - Saved profile prioritization is a lightweight heuristic, not a full route-quality monitor.
 - AP setting save responds before the background AP restart completes. If reactivation fails, the service logs an error but there is no automatic rollback yet.
 - End-to-end client validation (phone/Retroid joins AP and reaches internet) is still needed.
+- The current temporary dashboard and AP password is shared during bring-up and intentionally is not recorded in Git. Replace it with distinct strong passwords before relying on the cyberdeck outside this build phase.

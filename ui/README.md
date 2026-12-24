@@ -9,6 +9,7 @@ Static, dependency-free dashboard assets for the local control service. It is de
 - Profile names are inserted as text, not HTML.
 - This UI expects the backend to authenticate clients, bind the service to the private AP address, validate SSIDs/passwords/priorities, avoid logging submitted credentials, and protect mutating endpoints against cross-site requests.
 - The UI manages only profiles that the user explicitly adds; it does not scan and join unknown secured networks.
+- After successful sign-in, the page scrolls to the dashboard heading and announces that controls are ready. The client panel shows associated AP stations, enriching them with IP/MAC data from local system tables when DHCP lease details are not readable by the service account.
 
 ## API expected
 

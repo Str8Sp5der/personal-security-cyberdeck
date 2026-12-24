@@ -305,12 +305,29 @@ def _ap_clients() -> list[dict]:
             found[mac.lower()] = {"name": name if name != "*" else "Unknown device", "ip": ip, "mac": mac.lower()}
     except OSError:
         pass
+    # NetworkManager stores the DHCP lease file in a root-only directory, so
+    # this unprivileged service cannot always read it even though the file is
+    # world-readable. /proc/net/arp is readable without broadening access to
+    # NetworkManager's state directory; use it to enrich associated stations
+    # with their IP address and MAC when no lease record was available.
+    try:
+        for line in Path("/proc/net/arp").read_text(encoding="ascii", errors="replace").splitlines()[1:]:
+            fields = line.split()
+            if len(fields) < 6 or fields[5] != WLAN_AP:
+                continue
+            ip, mac = fields[0], fields[3].lower()
+            if re.fullmatch(r"[0-9a-f]{2}(?::[0-9a-f]{2}){5}", mac) and mac != "00:00:00:00:00:00":
+                found.setdefault(mac, {"name": "Unknown device", "ip": ip, "mac": mac})
+    except OSError:
+        pass
     try:
         output = run(["/usr/sbin/iw", "dev", WLAN_AP, "station", "dump"], timeout=3.0)
         present = {m.lower() for m in re.findall(r"^Station\s+([0-9a-fA-F:]{17})", output, re.M)}
         if present:
-            return [found[m] for m in present if m in found]
+            return [found.get(m, {"name": "Unknown device", "ip": "No IP yet", "mac": m}) for m in sorted(present)]
+        return []
     except ApiError:
+        # If station inspection fails, retain DHCP leases as a useful fallback.
         pass
     return list(found.values())
 

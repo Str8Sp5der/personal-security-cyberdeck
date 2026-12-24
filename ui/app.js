@@ -55,12 +55,17 @@ function showLogin(message = "") {
   loginNotice.hidden = !message;
 }
 
-function showDashboard() {
+function showDashboard({ signedIn = false } = {}) {
   authenticated = true;
   loginView.hidden = true;
   dashboardView.hidden = false;
   logoutButton.hidden = false;
   loginNotice.hidden = true;
+  if (signedIn) {
+    window.scrollTo(0, 0);
+    document.querySelector("#dashboard-title").focus({ preventScroll: true });
+    showNotice("Signed in. Network controls are ready.", "success");
+  }
 }
 
 function showNotice(message, kind = "success") {
@@ -314,7 +319,7 @@ loginForm.addEventListener("submit", async (event) => {
   loginNotice.hidden = true;
   try {
     await api("/api/login", { method: "POST", body: JSON.stringify({ password: loginPassword.value }) });
-    showDashboard();
+    showDashboard({ signedIn: true });
     await refresh();
   } catch (error) {
     loginNotice.textContent = error.status === 401 ? "That control password did not match." : `Sign-in failed: ${error.message}`;

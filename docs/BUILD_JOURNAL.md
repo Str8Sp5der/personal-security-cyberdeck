@@ -226,3 +226,11 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - The private key and known-host database remain outside Git. The guide clarifies that a public checkout alone does not grant live Pi access and cloud agents need an owner-approved secure network path and separately provisioned credentials.
 - Skills practiced: documenting secure handoff and separating repository collaboration from device authorization.
 - AI use: wrote a reproducible access guide from the existing trusted SSH configuration without copying key material or passwords into the repository.
+
+### Entry 24 — Sign-in clarity and client visibility
+- After sign-in, the dashboard now scrolls to and focuses its heading and displays a short success notice so the view change is apparent.
+- Found why the connected-device panel had shown zero: NetworkManager keeps its DHCP lease file under a root-only parent directory. Updated the service to enrich currently associated `wlan1` stations from `/proc/net/arp`, without widening access to NetworkManager's state directory. If a station is associated but has no IP entry yet, it still appears with its MAC and `No IP yet`.
+- The user selected one shared temporary build password for the AP and control page. It was applied locally and deliberately not written into this journal or Git. The user should replace it with distinct strong passwords before using the deck outside bring-up.
+- Direct API login with the new password and AP settings update/restart succeeded. Uplink API reports internet available. At the last check, the Wi-Fi station table was empty, so the client-list fallback still needs verification after the user reconnects.
+- Skills practiced: client inventory debugging across 802.11 association, ARP, and DHCP state; accessibility and sign-in feedback.
+- AI use: inspected the service and Pi state, then made the smallest code change to use already-readable system state rather than granting more permissions.

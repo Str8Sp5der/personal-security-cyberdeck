@@ -4,13 +4,19 @@
 Build a custom, portable security lab around the Raspberry Pi 400. It should provide a private network that works offline and can use authorized internet uplinks, offer useful network and Wi-Fi diagnostics, support NFC experimentation, and eventually have a dedicated Android control center for the Retroid Pocket 5 (and phone).
 
 ## Current design
-- **Main computer:** Raspberry Pi 400.
-- **Optional companion hardware:** Raspberry Pi Zero 2 W. Its GPIO header may be unpopulated; the GPIO pads remain available if a header or wires are attached. It is not needed for the first version.
-- **Wi-Fi adapter:** Netgear Nighthawk AC1900 USB adapter, model A7000. Intended to provide one of the Wi-Fi roles alongside the Pi 400's built-in Wi-Fi. Linux driver and AP/monitor behavior need hands-on verification.
-- **NFC:** PN532 module, for learning to read and write supported tags and explore supported emulation with tags/cards owned by the builder or explicitly authorized for testing.
-- **Control device:** Retroid Pocket 5, with a future Android companion control center. Phone access is also desired.
-- **Network use:** Private AP should work offline and share uplinks when permitted. Wi-Fi security testing is scoped to owned or explicitly authorized networks and devices.
+- **Main computer:** Raspberry Pi 400 running 64-bit Raspberry Pi OS based on Debian 13 (Trixie).
+- **Optional companion hardware:** Raspberry Pi Zero 2 W. Its GPIO header may be unpopulated; it is not required for the first release.
+- **Wi-Fi adapter:** Netgear Nighthawk AC1900 USB adapter, model A7000. On the current Pi kernel it is detected as `rtw88_8814au`; `wlan1` runs the AP and `wlan0` is the uplink.
+- **NFC:** PN532 module, for supported read/write experiments and authorized emulation tests with tags/cards the builder owns or is explicitly authorized to test. Wiring is not selected yet.
+- **Control device:** Retroid Pocket 5 and phone connect as clients. A future native Android app or explicit compute worker remains optional.
+- **Network use:** The private AP stays local offline and uses only saved authorized uplinks. Wi-Fi security testing is scoped to owned or explicitly authorized networks and devices.
 
+## Current verified state
+- `cyberdeck-ap` is enabled for autoconnect and active on `wlan1`, SSID `CyberdeckLab`, channel 6, address `10.42.0.1/24`.
+- The lightweight control service is enabled and active at `http://10.42.0.1:8080`; its direct API login, AP settings update, AP restart, and status read have succeeded.
+- The current uplink is `SARI FAMILY` on `wlan0`. Pi-side internet access was verified earlier. Phone/Retroid DHCP, DNS, and internet through the AP still need an on-device check.
+- Current undervoltage/throttling flags were clear after changing from PC USB power to a MacBook USB-C charger; the recorded `0x50000` contains historical flags.
+- The controller credentials and SSH private key are excluded from Git. SSH account `z` still has a recorded passwordless full-sudo security debt.
 ## Build log
 
 ### Entry 1 — Project scope
@@ -42,24 +48,19 @@ Build a custom, portable security lab around the Raspberry Pi 400. It should pro
 ## Issue tracker
 | ID | Issue | Status | Notes |
 |---|---|---|---|
-| I-01 | Pi 400 OS/version unknown | Open | Inspect current install; reinstall if that makes the build cleaner. |
-| I-02 | A7000 Linux AP/monitor support unknown | Open | Test adapter identification and driver behavior on the selected OS before fixing radio roles. |
-| I-03 | PN532 wiring/interface not selected | Open | Decide after identifying the exact PN532 board/interface options. |
-
+| I-01 | Pi 400 OS/version unknown | Resolved | Raspberry Pi OS based on Debian 13 Trixie, 64-bit. |
+| I-02 | A7000 Linux AP/monitor support unknown | Resolved for current roles | Detected as `rtw88_8814au`; `wlan1` AP activation verified. Monitor mode is advertised but no monitor-mode workflow has been exercised yet. |
+| I-03 | PN532 wiring/interface not selected | Open | Identify the exact board and choose I2C/SPI/UART wiring before attaching it. |
+| I-04 | AP client DHCP/DNS/internet path unverified | Open | Join from a phone or Retroid, check lease and control page, then verify internet through an active uplink. |
+| I-05 | SSH `z` account has passwordless full sudo | Open security debt | Narrow/remove `/etc/sudoers.d/90-cyberdeck-automation` and rotate/revoke the automation SSH key when the service workflow no longer needs it. |
+| I-06 | A7000 USB fit and portable power | Deferred | Add strain relief in the enclosure; measure real load before selecting a battery. |
 ## LinkedIn story notes
 - **Working theme:** Building a personal security lab from hardware already on hand, learning by testing, and documenting the process.
 - Capture real milestones, failures, fixes, and lessons as they happen. Avoid claiming a feature works until it has been tested.
 - Keep a short note after each session: what I tried, what happened, what I learned, what AI helped with, and what I verified myself.
 
 ## Next step
-Boot the Pi 400 and record:
-```sh
-cat /etc/os-release
-uname -a
-lsusb
-```
-If it does not boot or the install is too old, choose and install a current Raspberry Pi OS before configuring the cyberdeck.
-
+Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control page, and client internet access. Record the assigned address and any failures in Entry 23. Then identify the PN532 board/interface and plan its wiring.
 ### Entry 2 — OS recommendation
 **Recommendation**
 - Start with the standard **Raspberry Pi OS (64-bit) desktop** image on the Pi 400. This keeps the main cyberdeck a usable desktop while providing the Pi-specific platform and driver ecosystem for the router, PN532, and control-center work.
@@ -211,3 +212,11 @@ If it does not boot or the install is too old, choose and install a current Rasp
 - Added agent/contributor instructions and a current architecture/API overview so future local and cloud agents can understand the service before making changes.
 - Skills practiced: documenting system boundaries, API contracts, and collaborative Git workflow.
 - AI use: converted the existing implementation and verified device assumptions into contributor-facing documentation. No code behavior changed in this documentation pass.
+
+### Entry 22 — AP settings restart verified
+- Confirmed the control service is enabled/active and `cyberdeck-ap` autoconnect is enabled on `wlan1`.
+- The controller account can now deactivate and reactivate the protected AP under the narrow Polkit allowlist.
+- Authenticated to the actual HTTP API over an SSH tunnel, submitted the existing SSID with an empty password (retain current key), received HTTP 202, then read status successfully after the background restart. API reported `CyberdeckLab` at `10.42.0.1` and uplink `SARI FAMILY`; Pi inspection confirmed `wlan1` returned in AP mode.
+- This resolves the protected-AP activation issue. Phone/Retroid association, DHCP, DNS, and client internet remain open as I-04; they require a physical client check.
+- Skills practiced: Polkit authorization debugging, SSH forwarding, and verifying an asynchronous service/API workflow.
+- AI use: performed and recorded the remote checks through the authorized SSH setup; no credentials were logged or added to Git.

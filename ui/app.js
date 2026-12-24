@@ -1,0 +1,433 @@
+const loginView = document.querySelector("#login-view");
+const dashboardView = document.querySelector("#dashboard-view");
+const loginForm = document.querySelector("#login-form");
+const loginPassword = document.querySelector("#login-password");
+const loginButton = document.querySelector("#login-button");
+const loginNotice = document.querySelector("#login-notice");
+const logoutButton = document.querySelector("#logout-button");
+const statusNode = document.querySelector("#notice");
+const profileList = document.querySelector("#profiles");
+const clientList = document.querySelector("#clients");
+const form = document.querySelector("#add-profile-form");
+const submitButton = form.querySelector('button[type="submit"]');
+const apForm = document.querySelector("#ap-settings-form");
+const apSubmitButton = document.querySelector("#apply-ap-button");
+const modeSelect = document.querySelector("#mode-select");
+const scanPanel = document.querySelector("#scan-panel");
+const scanResults = document.querySelector("#scan-results");
+const scanSearch = document.querySelector("#scan-search");
+let scannedNetworks = [];
+let authenticated = false;
+let busy = false;
+let apNameEdited = false;
+
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    ...options,
+    cache: "no-store",
+    credentials: "same-origin",
+    headers: {
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(options.headers || {}),
+    },
+  });
+  const text = await response.text();
+  let data = null;
+  if (text) {
+    try { data = JSON.parse(text); } catch { data = { message: text }; }
+  }
+  if (!response.ok) {
+    const error = new Error(data?.error || data?.message || `Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+function showLogin(message = "") {
+  authenticated = false;
+  dashboardView.hidden = true;
+  loginView.hidden = false;
+  logoutButton.hidden = true;
+  loginPassword.value = "";
+  loginNotice.textContent = message;
+  loginNotice.className = `notice ${message ? "error" : ""}`;
+  loginNotice.hidden = !message;
+}
+
+function showDashboard() {
+  authenticated = true;
+  loginView.hidden = true;
+  dashboardView.hidden = false;
+  logoutButton.hidden = false;
+  loginNotice.hidden = true;
+}
+
+function showNotice(message, kind = "success") {
+  statusNode.textContent = message;
+  statusNode.className = `notice ${kind}`;
+  statusNode.hidden = false;
+  window.clearTimeout(showNotice.timer);
+  showNotice.timer = window.setTimeout(() => { statusNode.hidden = true; }, 5500);
+}
+
+function setPill(node, text, state) {
+  node.textContent = text;
+  node.className = `state-pill ${state}`;
+}
+
+function renderStatus(data) {
+  const ap = data?.ap || {};
+  const uplink = data?.uplink || {};
+  const apName = ap.ssid || "Not broadcasting";
+  document.querySelector("#ap-ssid").textContent = apName;
+  document.querySelector("#ap-current-name").textContent = apName;
+  if (!apNameEdited && ap.ssid) document.querySelector("#ap-new-ssid").value = ap.ssid;
+  document.querySelector("#ap-ip").textContent = ap.ip || "—";
+  const clients = Array.isArray(ap.clients) ? ap.clients : [];
+  document.querySelector("#client-count").textContent = String(clients.length);
+  setPill(document.querySelector("#ap-state"), ap.ssid ? "Online" : "Offline", ap.ssid ? "good" : "bad");
+
+  document.querySelector("#uplink-ssid").textContent = uplink.connected ? (uplink.ssid || "Connected") : "No uplink";
+  document.querySelector("#uplink-signal").textContent = Number.isFinite(Number(uplink.signal)) ? `${Math.round(Number(uplink.signal))}%` : "—";
+  const internetOkay = uplink.internet === true;
+  setPill(document.querySelector("#internet-state"), uplink.connected ? (internetOkay ? "Online" : "No internet") : "Offline", uplink.connected && internetOkay ? "good" : "pending");
+  modeSelect.value = data?.mode === "manual" ? "manual" : "auto";
+  document.querySelector("#mode-label").textContent = modeSelect.value === "auto" ? "Automatic" : "Manual";
+  renderClients(clients);
+  document.querySelector("#last-updated").textContent = `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+}
+
+function renderClients(clients) {
+  clientList.replaceChildren();
+  if (!clients.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "No devices connected to the private AP.";
+    clientList.append(empty);
+    return;
+  }
+  for (const client of clients) {
+    const row = document.createElement("div");
+    row.className = "client-row";
+    for (const [value, strong] of [[client.name || "Unknown device", true], [client.ip || "No IP", false], [client.mac || "Unknown MAC", false]]) {
+      const cell = document.createElement(strong ? "strong" : "span");
+      cell.textContent = value;
+      row.append(cell);
+    }
+    clientList.append(row);
+  }
+}
+
+function makeProfile(profile) {
+  const card = document.createElement("article");
+  card.className = "profile-card";
+
+  const icon = document.createElement("div");
+  icon.className = "profile-icon";
+  icon.setAttribute("aria-hidden", "true");
+  icon.textContent = "⌁";
+  card.append(icon);
+
+  const main = document.createElement("div");
+  main.className = "profile-main";
+  const name = document.createElement("div");
+  name.className = "profile-name";
+  name.textContent = profile.ssid || "Unnamed network";
+  if (profile.active) {
+    const tag = document.createElement("span");
+    tag.className = "active-tag";
+    tag.textContent = "Uplink";
+    name.append(tag);
+  }
+  const meta = document.createElement("div");
+  meta.className = "profile-meta";
+  meta.textContent = `Priority ${Number(profile.priority) || 0} · ${profile.autoconnect ? "Automatic" : "Manual"}`;
+  const settings = document.createElement("div");
+  settings.className = "profile-settings";
+  const priorityLabel = document.createElement("label");
+  priorityLabel.className = "inline-field priority-edit";
+  priorityLabel.textContent = "Priority";
+  const priorityInput = document.createElement("input");
+  priorityInput.type = "number";
+  priorityInput.min = "-999";
+  priorityInput.max = "999";
+  priorityInput.value = String(Number(profile.priority) || 0);
+  priorityInput.setAttribute("aria-label", `Priority for ${profile.ssid}`);
+  priorityLabel.append(priorityInput);
+  const autoLabel = document.createElement("label");
+  autoLabel.className = "inline-check";
+  const autoInput = document.createElement("input");
+  autoInput.type = "checkbox";
+  autoInput.checked = Boolean(profile.autoconnect);
+  autoInput.setAttribute("aria-label", `Use ${profile.ssid} automatically`);
+  const autoText = document.createElement("span");
+  autoText.textContent = "Auto";
+  autoLabel.append(autoInput, autoText);
+  const saveSettings = document.createElement("button");
+  saveSettings.type = "button";
+  saveSettings.className = "small-button settings-save";
+  saveSettings.textContent = "Save";
+  saveSettings.addEventListener("click", () => runAction(saveSettings, () => api(`/api/profiles/${encodeURIComponent(profile.id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ priority: Number(priorityInput.value) || 0, autoconnect: autoInput.checked }),
+  }), "Profile settings saved. No connection switch was requested."));
+  settings.append(priorityLabel, autoLabel, saveSettings);
+  main.append(name, meta, settings);
+  card.append(main);
+
+  const actions = document.createElement("div");
+  actions.className = "profile-actions";
+  const connect = document.createElement("button");
+  connect.type = "button";
+  connect.className = "small-button";
+  connect.textContent = profile.active ? "Connected" : "Connect";
+  connect.disabled = Boolean(profile.active);
+  connect.addEventListener("click", () => runAction(connect, () => api(`/api/profiles/${encodeURIComponent(profile.id)}/connect`, { method: "POST" }), "Connecting to saved network…"));
+
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "small-button danger";
+  remove.textContent = "Remove";
+  remove.addEventListener("click", async () => {
+    if (!window.confirm(`Remove the saved profile “${profile.ssid}”?`)) return;
+    await runAction(remove, () => api(`/api/profiles/${encodeURIComponent(profile.id)}`, { method: "DELETE" }), "Saved network removed.");
+  });
+  actions.append(connect, remove);
+  card.append(actions);
+  return card;
+}
+
+function renderProfiles(profiles) {
+  profileList.replaceChildren();
+  document.querySelector("#profile-count").textContent = String(profiles.length);
+  if (!profiles.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "Add an authorized network to use it as an uplink.";
+    profileList.append(empty);
+    return;
+  }
+  for (const profile of [...profiles].sort((a, b) => Number(b.priority) - Number(a.priority))) {
+    profileList.append(makeProfile(profile));
+  }
+}
+
+function renderScanResults() {
+  const search = scanSearch.value.trim().toLocaleLowerCase();
+  const visible = scannedNetworks.filter((network) => String(network.ssid || "").toLocaleLowerCase().includes(search));
+  scanResults.replaceChildren();
+  if (!visible.length) {
+    const empty = document.createElement("div");
+    empty.className = "scan-empty";
+    empty.textContent = scannedNetworks.length ? "No matching networks." : "No visible networks found. You can type a hidden SSID below.";
+    scanResults.append(empty);
+    return;
+  }
+  for (const network of visible) {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "scan-result";
+    item.setAttribute("role", "option");
+    const name = document.createElement("span");
+    name.className = "scan-result-name";
+    name.textContent = network.ssid;
+    const meta = document.createElement("span");
+    meta.className = "scan-result-meta";
+    const signal = Number.isFinite(Number(network.signal)) ? `${Math.round(Number(network.signal))}%` : "Signal unknown";
+    const security = String(network.security || "Open");
+    const enterprise = /enterprise|802.?1x|eap/i.test(security);
+    meta.textContent = enterprise ? `${signal} · Enterprise soon` : `${signal} · ${security}`;
+    item.disabled = enterprise;
+    if (!enterprise) {
+      item.addEventListener("click", () => {
+        document.querySelector("#ssid").value = network.ssid;
+        document.querySelector("#password").focus();
+        showNotice(`Selected ${network.ssid}. Add credentials only if you are authorized to use it.`, "success");
+      });
+    }
+    item.append(name, meta);
+    scanResults.append(item);
+  }
+}
+
+async function scanNearbyNetworks() {
+  const scanButton = document.querySelector("#scan-button");
+  scanPanel.hidden = false;
+  scanButton.disabled = true;
+  scanButton.textContent = "Scanning…";
+  scanResults.replaceChildren();
+  const loading = document.createElement("div");
+  loading.className = "scan-empty";
+  loading.textContent = "Looking for visible networks…";
+  scanResults.append(loading);
+  try {
+    const result = await api("/api/scan");
+    scannedNetworks = Array.isArray(result) ? result : (Array.isArray(result?.networks) ? result.networks : []);
+    renderScanResults();
+  } catch (error) {
+    if (error.status === 401) return showLogin("Your session expired. Sign in again.");
+    scannedNetworks = [];
+    const message = document.createElement("div");
+    message.className = "scan-empty";
+    message.textContent = `Scan failed: ${error.message}`;
+    scanResults.replaceChildren(message);
+  } finally {
+    scanButton.disabled = false;
+    scanButton.textContent = "Scan nearby";
+  }
+}
+
+async function refresh() {
+  if (!authenticated) return;
+  try {
+    const [status, profiles] = await Promise.all([api("/api/status"), api("/api/profiles")]);
+    renderStatus(status);
+    renderProfiles(Array.isArray(profiles) ? profiles : []);
+  } catch (error) {
+    if (error.status === 401) return showLogin("Your session expired. Sign in again.");
+    showNotice(`Could not reach the local controller: ${error.message}`, "error");
+    document.querySelector("#last-updated").textContent = "Status unavailable";
+  }
+}
+
+async function runAction(button, action, successMessage) {
+  if (busy) return;
+  busy = true;
+  button.disabled = true;
+  try {
+    await action();
+    showNotice(successMessage, "success");
+    await refresh();
+  } catch (error) {
+    if (error.status === 401) return showLogin("Your session expired. Sign in again.");
+    showNotice(error.message, "error");
+  } finally {
+    busy = false;
+    button.disabled = false;
+  }
+}
+
+loginForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  loginButton.disabled = true;
+  loginNotice.hidden = true;
+  try {
+    await api("/api/login", { method: "POST", body: JSON.stringify({ password: loginPassword.value }) });
+    showDashboard();
+    await refresh();
+  } catch (error) {
+    loginNotice.textContent = error.status === 401 ? "That control password did not match." : `Sign-in failed: ${error.message}`;
+    loginNotice.className = "notice error";
+    loginNotice.hidden = false;
+  } finally {
+    loginPassword.value = "";
+    loginButton.disabled = false;
+  }
+});
+
+logoutButton.addEventListener("click", async () => {
+  logoutButton.disabled = true;
+  try { await api("/api/logout", { method: "POST" }); } catch { /* Clear the local view even if the session already expired. */ }
+  showLogin("You are signed out.");
+  logoutButton.disabled = false;
+});
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (busy) return;
+  const ssidInput = document.querySelector("#ssid");
+  const passwordInput = document.querySelector("#password");
+  const payload = {
+    ssid: ssidInput.value.trim(),
+    password: passwordInput.value,
+    priority: Number(document.querySelector("#priority").value) || 0,
+    autoconnect: document.querySelector("#autoconnect").checked,
+  };
+  if (!payload.ssid) {
+    ssidInput.focus();
+    showNotice("Enter the network name first.", "error");
+    return;
+  }
+  busy = true;
+  submitButton.disabled = true;
+  try {
+    await api("/api/profiles", { method: "POST", body: JSON.stringify(payload) });
+    form.reset();
+    document.querySelector("#priority").value = "0";
+    showNotice(payload.autoconnect ? "Profile saved. Use Connect to switch now; automatic mode may select it when choosing an uplink." : "Profile saved for manual use. Use Connect to switch now.", "success");
+    await refresh();
+  } catch (error) {
+    if (error.status === 401) return showLogin("Your session expired. Sign in again.");
+    showNotice(error.message, "error");
+  } finally {
+    passwordInput.value = "";
+    busy = false;
+    submitButton.disabled = false;
+  }
+});
+
+apForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (busy) return;
+  const ssid = document.querySelector("#ap-new-ssid").value.trim();
+  const passwordInput = document.querySelector("#ap-new-password");
+  const password = passwordInput.value;
+  if (!ssid) {
+    document.querySelector("#ap-new-ssid").focus();
+    showNotice("Enter the new access point name.", "error");
+    return;
+  }
+  if (!window.confirm("Applying access point settings will disconnect all devices. Continue?")) return;
+  busy = true;
+  apSubmitButton.disabled = true;
+  showNotice("Applying access point settings. This device will disconnect; reconnect to the SSID shown in the form and reopen http://10.42.0.1:8080.", "pending");
+  try {
+    await api("/api/ap", { method: "POST", body: JSON.stringify({ ssid, password, confirm_disconnect: true }) });
+    passwordInput.value = "";
+    showNotice(`AP settings applied. Reconnect to ${ssid}, then open http://10.42.0.1:8080.`, "success");
+  } catch (error) {
+    if (error.status === 401) return showLogin("Your session expired. Sign in again.");
+    showNotice(`The AP may have restarted. If this device disconnected, reconnect to ${ssid} and open http://10.42.0.1:8080. Details: ${error.message}`, "error");
+  } finally {
+    passwordInput.value = "";
+    busy = false;
+    apSubmitButton.disabled = false;
+  }
+});
+
+document.querySelector("#ap-new-ssid").addEventListener("input", () => { apNameEdited = true; });
+
+modeSelect.addEventListener("change", async () => {
+  const nextMode = modeSelect.value;
+  modeSelect.disabled = true;
+  try {
+    await api("/api/mode", { method: "POST", body: JSON.stringify({ mode: nextMode }) });
+    document.querySelector("#mode-label").textContent = nextMode === "auto" ? "Automatic" : "Manual";
+    showNotice(`Uplink mode set to ${nextMode}.`, "success");
+  } catch (error) {
+    if (error.status === 401) return showLogin("Your session expired. Sign in again.");
+    showNotice(error.message, "error");
+    await refresh();
+  } finally {
+    modeSelect.disabled = false;
+  }
+});
+
+document.querySelector("#refresh-button").addEventListener("click", refresh);
+document.querySelector("#scan-button").addEventListener("click", scanNearbyNetworks);
+scanSearch.addEventListener("input", renderScanResults);
+
+async function bootstrap() {
+  try {
+    const status = await api("/api/status");
+    showDashboard();
+    renderStatus(status);
+    await refresh();
+  } catch (error) {
+    showLogin(error.status === 401 ? "" : `Controller unavailable: ${error.message}`);
+  }
+}
+
+bootstrap();
+window.setInterval(refresh, 15000);

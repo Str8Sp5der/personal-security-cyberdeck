@@ -1,0 +1,37 @@
+[Unit]
+Description=Cyberdeck local network control center
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+Type=simple
+User=cyberdeck-control
+Group=cyberdeck-control
+WorkingDirectory=/opt/cyberdeck-control
+Environment=CYBERDECK_BIND=10.42.0.1
+Environment=CYBERDECK_PORT=8080
+Environment=CYBERDECK_UI=/opt/cyberdeck-control/ui
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/cyberdeck-control/server.py
+Restart=on-failure
+RestartSec=3
+StateDirectory=cyberdeck-control
+StateDirectoryMode=0750
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+MemoryMax=128M
+CPUQuota=20%
+
+[Install]
+WantedBy=multi-user.target

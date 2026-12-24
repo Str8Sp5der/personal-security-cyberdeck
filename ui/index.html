@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101923" />
+    <title>Cyberdeck Network Control</title>
+    <link rel="stylesheet" href="/ui/styles.css" />
+    <script src="/ui/app.js" defer></script>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Cyberdeck network control home">
+          <span class="brand-mark" aria-hidden="true">C</span>
+          <span><strong>CYBERDECK</strong><small>NETWORK CONTROL</small></span>
+        </a>
+        <div class="topbar-actions">
+          <span class="local-badge"><span class="dot"></span> LOCAL</span>
+          <button id="logout-button" class="small-button logout-button" type="button" hidden>Log out</button>
+        </div>
+      </header>
+
+      <main id="login-view" class="login-view">
+        <section class="panel login-panel">
+          <div class="login-symbol" aria-hidden="true">⌁</div>
+          <p class="eyebrow">LOCAL ADMIN / AUTHENTICATED</p>
+          <h1>Sign in to your deck</h1>
+          <p class="lede">This control page is available only on your private network.</p>
+          <form id="login-form" class="login-form" autocomplete="on">
+            <label class="field" for="login-password">
+              <span>Control password</span>
+              <input id="login-password" name="password" type="password" required autocomplete="current-password" />
+            </label>
+            <button id="login-button" class="primary-button" type="submit"><span>Sign in</span><span aria-hidden="true">→</span></button>
+          </form>
+          <div id="login-notice" class="notice" role="status" aria-live="polite" hidden></div>
+          <p class="security-note">The password is sent to the Pi over this local connection and is not saved by this page.</p>
+        </section>
+      </main>
+
+      <main id="dashboard-view" hidden>
+        <section class="intro">
+          <div>
+            <p class="eyebrow">FIELD NETWORK / 01</p>
+            <h1>Network control</h1>
+            <p class="lede">Your private network stays up while the deck finds an uplink.</p>
+          </div>
+          <button id="refresh-button" class="icon-button" type="button" aria-label="Refresh status" title="Refresh status">
+            <span aria-hidden="true">↻</span>
+          </button>
+        </section>
+
+        <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+        <section class="status-grid" aria-label="Network status">
+          <article class="panel status-card">
+            <div class="panel-heading"><span class="eyebrow">PRIVATE ACCESS POINT</span><span id="ap-state" class="state-pill pending">Checking</span></div>
+            <h2 id="ap-ssid">—</h2>
+            <div class="status-detail"><span>Gateway</span><strong id="ap-ip">—</strong></div>
+            <div class="status-detail"><span>Connected devices</span><strong id="client-count">—</strong></div>
+          </article>
+
+          <article class="panel status-card uplink-card">
+            <div class="panel-heading"><span class="eyebrow">INTERNET UPLINK</span><span id="internet-state" class="state-pill pending">Checking</span></div>
+            <h2 id="uplink-ssid">Checking connection…</h2>
+            <div class="status-detail"><span>Signal</span><strong id="uplink-signal">—</strong></div>
+            <div class="status-detail"><span>Uplink mode</span><strong id="mode-label">—</strong></div>
+          </article>
+        </section>
+
+        <section class="panel ap-settings-panel">
+          <div class="section-heading add-heading">
+            <div>
+              <p class="eyebrow">PRIVATE ACCESS POINT</p>
+              <h2>Access point settings</h2>
+            </div>
+          </div>
+          <p class="section-note">Current network: <strong id="ap-current-name">—</strong></p>
+          <form id="ap-settings-form" autocomplete="off">
+            <div class="field-grid ap-field-grid">
+              <label class="field full-field" for="ap-new-ssid">
+                <span>New network name (SSID)</span>
+                <input id="ap-new-ssid" name="ssid" type="text" maxlength="32" required autocomplete="off" placeholder="CyberdeckLab" />
+              </label>
+              <label class="field full-field" for="ap-new-password">
+                <span>New Wi-Fi password</span>
+                <input id="ap-new-password" name="password" type="password" minlength="8" maxlength="63" autocomplete="new-password" placeholder="Leave blank to keep the current password" />
+              </label>
+            </div>
+            <div class="disconnect-warning" role="note">
+              <strong>Applying these settings will disconnect every device from the private network.</strong>
+              <span>Reconnect to the new SSID (or the same SSID if only renaming credentials) and reopen <code>http://10.42.0.1:8080</code>.</span>
+            </div>
+            <div class="form-footer">
+              <span class="field-hint">Password left blank = keep the current password.</span>
+              <button id="apply-ap-button" class="primary-button" type="submit"><span>Apply AP settings</span><span aria-hidden="true">↗</span></button>
+            </div>
+          </form>
+        </section>
+
+        <section class="panel mode-panel">
+          <div class="section-copy">
+            <p class="eyebrow">UPLINK BEHAVIOR</p>
+            <h2>Connection mode</h2>
+            <p>Auto uses saved networks by priority. Manual keeps the current choice until you connect another profile.</p>
+          </div>
+          <label class="select-wrap" for="mode-select">
+            <span class="sr-only">Uplink mode</span>
+            <select id="mode-select">
+              <option value="auto">Automatic</option>
+              <option value="manual">Manual</option>
+            </select>
+          </label>
+        </section>
+
+        <section class="profiles-section">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">SAVED UPLINKS</p>
+              <h2>Wi-Fi profiles</h2>
+            </div>
+            <span id="profile-count" class="count-badge">0</span>
+          </div>
+          <p class="section-note">Only networks you add here are managed. Higher priority profiles win when several are available.</p>
+          <div id="profiles" class="profile-list" aria-live="polite">
+            <div class="empty-state">Loading saved networks…</div>
+          </div>
+        </section>
+
+        <section class="panel add-panel">
+          <div class="section-heading add-heading">
+            <div>
+              <p class="eyebrow">NEW UPLINK</p>
+              <h2>Add a Wi-Fi network</h2>
+            </div>
+            <button id="scan-button" class="small-button scan-button" type="button">Scan nearby</button>
+          </div>
+          <div id="scan-panel" class="scan-panel" hidden>
+            <label class="field scan-search-field" for="scan-search">
+              <span>Find a visible network</span>
+              <input id="scan-search" type="search" autocomplete="off" placeholder="Search nearby networks" />
+            </label>
+            <div id="scan-results" class="scan-results" role="listbox" aria-label="Nearby Wi-Fi networks"></div>
+          </div>
+          <form id="add-profile-form" autocomplete="off">
+            <div class="field-grid">
+              <label class="field full-field">
+                <span>Network name (SSID)</span>
+                <input id="ssid" name="ssid" type="text" maxlength="32" required autocomplete="off" placeholder="Choose a nearby network" />
+              </label>
+              <label class="field password-field">
+                <span>Password</span>
+                <input id="password" name="password" type="password" maxlength="63" autocomplete="new-password" placeholder="Network password" />
+                <span class="field-hint">Leave blank only for an open network.</span>
+              </label>
+              <label class="field priority-field">
+                <span>Priority</span>
+                <input id="priority" name="priority" type="number" min="-999" max="999" value="0" inputmode="numeric" />
+                <span class="field-hint">Higher wins.</span>
+              </label>
+            </div>
+            <div class="form-footer">
+              <label class="check-row"><input id="autoconnect" name="autoconnect" type="checkbox" checked /><span>Use automatically when available</span></label>
+              <button class="primary-button" type="submit"><span>Add uplink</span><span aria-hidden="true">→</span></button>
+            </div>
+            <p class="security-note"><span aria-hidden="true">⌁</span> Credentials are sent to your local Pi and are not stored by this page.</p>
+            <p class="field-hint hidden-network-note">Hidden networks can still be added by typing their exact SSID. Enterprise / 802.1X sign-in is planned but not available yet.</p>
+          </form>
+        </section>
+
+        <section class="clients-section">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">PRIVATE LAN</p>
+              <h2>Connected devices</h2>
+            </div>
+          </div>
+          <div id="clients" class="client-list"><div class="empty-state">No client information yet.</div></div>
+        </section>
+      </main>
+
+      <footer><span>CYBERDECK / LOCAL ONLY</span><span id="last-updated">Waiting for status</span></footer>
+    </div>
+  </body>
+</html>

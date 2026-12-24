@@ -1,0 +1,207 @@
+# Personal Security Cyberdeck — Build Journal
+
+## Project aim
+Build a custom, portable security lab around the Raspberry Pi 400. It should provide a private network that works offline and can use authorized internet uplinks, offer useful network and Wi-Fi diagnostics, support NFC experimentation, and eventually have a dedicated Android control center for the Retroid Pocket 5 (and phone).
+
+## Current design
+- **Main computer:** Raspberry Pi 400.
+- **Optional companion hardware:** Raspberry Pi Zero 2 W. Its GPIO header may be unpopulated; the GPIO pads remain available if a header or wires are attached. It is not needed for the first version.
+- **Wi-Fi adapter:** Netgear Nighthawk AC1900 USB adapter, model A7000. Intended to provide one of the Wi-Fi roles alongside the Pi 400's built-in Wi-Fi. Linux driver and AP/monitor behavior need hands-on verification.
+- **NFC:** PN532 module, for learning to read and write supported tags and explore supported emulation with tags/cards owned by the builder or explicitly authorized for testing.
+- **Control device:** Retroid Pocket 5, with a future Android companion control center. Phone access is also desired.
+- **Network use:** Private AP should work offline and share uplinks when permitted. Wi-Fi security testing is scoped to owned or explicitly authorized networks and devices.
+
+## Build log
+
+### Entry 1 — Project scope
+**Decisions**
+- Pi 400 is the main device.
+- Target is a mix of Wi-Fi/network diagnostics, defensive monitoring/device inventory, and NFC experiments.
+- The user wants simultaneous Wi-Fi uplink and private AP if feasible.
+- A local control center for Android devices is part of the vision.
+
+**Open issues / unknowns**
+- Current Pi 400 OS and version are unknown; the user is willing to reinstall.
+- A7000 chipset support, driver maintenance, and AP/monitor behavior on the chosen Raspberry Pi OS need verification.
+- Exact first-use cases for the NFC module remain open.
+
+**Skills being practiced**
+- Linux and Raspberry Pi setup (planned).
+- Wi-Fi/network architecture and diagnostics (planned).
+- Authorized security testing (planned).
+- NFC protocol and tag experimentation (planned).
+- Android app/API design (planned).
+- Technical documentation and public project storytelling (planned).
+
+**AI use so far**
+- Helped turn a hardware list into a staged project architecture.
+- Identified the distinction between two separate Raspberry Pis and two Wi-Fi radios on one Pi.
+- Flagged A7000 Linux support as an item to verify rather than assume.
+- Helped define the authorized testing scope and the app's likely role.
+
+## Issue tracker
+| ID | Issue | Status | Notes |
+|---|---|---|---|
+| I-01 | Pi 400 OS/version unknown | Open | Inspect current install; reinstall if that makes the build cleaner. |
+| I-02 | A7000 Linux AP/monitor support unknown | Open | Test adapter identification and driver behavior on the selected OS before fixing radio roles. |
+| I-03 | PN532 wiring/interface not selected | Open | Decide after identifying the exact PN532 board/interface options. |
+
+## LinkedIn story notes
+- **Working theme:** Building a personal security lab from hardware already on hand, learning by testing, and documenting the process.
+- Capture real milestones, failures, fixes, and lessons as they happen. Avoid claiming a feature works until it has been tested.
+- Keep a short note after each session: what I tried, what happened, what I learned, what AI helped with, and what I verified myself.
+
+## Next step
+Boot the Pi 400 and record:
+```sh
+cat /etc/os-release
+uname -a
+lsusb
+```
+If it does not boot or the install is too old, choose and install a current Raspberry Pi OS before configuring the cyberdeck.
+
+### Entry 2 — OS recommendation
+**Recommendation**
+- Start with the standard **Raspberry Pi OS (64-bit) desktop** image on the Pi 400. This keeps the main cyberdeck a usable desktop while providing the Pi-specific platform and driver ecosystem for the router, PN532, and control-center work.
+- Keep Kali Linux as an optional separate microSD image for focused security-testing sessions, rather than the initial base system. Official Kali images support the Pi 400, but the Pi 400's built-in wireless chip is not supported by Nexmon; an external adapter is needed for those wireless research capabilities.
+- Recheck the A7000's exact USB ID and driver behavior after boot. Linux support for RTL8814AU depends on the driver/kernel combination, even though maintained driver projects list AP and monitor modes.
+
+**Status:** Recommendation made; installation not yet performed.
+
+### Entry 3 — Physical design goal
+**Design direction**
+- The user wants the finished cyberdeck to look cohesive and polished, potentially with a custom 3D-printed enclosure or case additions for the Pi 400 and accessories.
+- Treat physical design as a project track. First settle the working hardware layout, then measure and design mounts/enclosure parts around the Pi 400 keyboard, cooling, ports, cable routing, A7000 placement, and PN532 access.
+- Capture design iterations and photos as potential LinkedIn material.
+
+**Status:** Goal recorded; enclosure design not started.
+
+### Entry 4 — Pi is currently bare
+**Current state**
+- Pi 400 is powered on by itself; no A7000 or PN532 is attached.
+- User has SSH access at 192.168.1.234 and has run apt update/upgrade.
+- Current SSH connectivity is likely through the Pi 400's built-in Wi-Fi; confirm before changing network configuration.
+
+**Next action**
+- Collect read-only OS and interface information first.
+- Defer access-point configuration until the A7000 is attached, to avoid disrupting the active SSH connection while only the built-in radio is available.
+
+### Entry 5 — Direct SSH access and baseline inspection
+**Access**
+- A dedicated SSH key was added for account `z`; direct SSH from the project environment now works. The private key is kept under `work/ssh/` on the Windows project machine. The user can revoke it by removing the matching `codex-cyberdeck-pi400` line from `~/.ssh/authorized_keys` on the Pi.
+
+**Observed Pi state**
+- Model: Raspberry Pi 400 Rev 1.0.
+- OS: Debian GNU/Linux 13 (trixie), Raspberry Pi kernel `6.18.65+rpt-rpi-v8`, aarch64.
+- Hostname: `rapberrypi`.
+- `wlan0` is up; `eth0` is down; no USB Wi-Fi adapter is attached.
+- `NetworkManager` is active. `hostapd` and `dnsmasq` are not installed.
+- `iw` is installed at `/usr/sbin/iw`; the SSH command's limited PATH did not include that directory.
+- Built-in wireless advertises AP and managed modes, with a reported simultaneous AP + managed interface combination limited to one channel. This suggests a one-radio same-channel setup may be possible, but it has not been configured or tested.
+
+**Current caution for build sequence**
+- Keep the existing `wlan0` configuration intact while it carries the SSH session. Wait for the A7000 or a wired recovery path before changing AP/uplink roles.
+
+**Skills practiced**
+- SSH key-based remote administration, Linux interface discovery, and interpreting wireless interface-combination capabilities.
+
+### Entry 6 — A7000 attached
+**Observed**
+- A7000 enumerates as USB ID `0846:9054` and appears on USB 3 at 5 Gbit/s.
+- The in-kernel `rtw88_8814au` driver loaded automatically; no external driver install was needed.
+- New interface: `wlan1`. Existing uplink/SSH remains on `wlan0`.
+- A7000 advertises AP and monitor modes. Its wireless PHY reports no simultaneous interface combinations, so plan to give it one role at a time while the Pi's built-in Wi-Fi handles the uplink.
+- User reports the direct USB fit feels loose; design a supported mount or short extension/cradle for the enclosure.
+
+**Power issue found**
+- `vcgencmd get_throttled` returned `0x50005`: current undervoltage and throttling flags plus historical flags. Kernel messages show undervoltage warnings before the A7000 was attached, so the issue predates this adapter. Resolve/diagnose power before relying on the network setup.
+
+**Status**
+- No AP configuration has been created or activated yet. Existing `wlan0` connection is untouched.
+
+### Entry 7 — Power supply diagnosis
+- User confirmed the Pi 400 is currently powered from a PC USB port.
+- Recommended replacement: a dedicated wall-powered 15 W USB-C supply, preferably the official Raspberry Pi 5.1 V / 3 A model. A good-quality supply meeting at least 5 V / 3 A is the documented Pi 400 requirement.
+- Keep this issue open until a suitable supply is connected and the power flags are checked again. A powered USB hub can be considered if more high-draw peripherals are added later; it does not replace a proper supply for the Pi itself.
+
+### Entry 8 — Power supply swapped
+- User replaced PC USB power with a USB-C MacBook charger.
+- `vcgencmd get_throttled` now reports `0x50000`; current undervoltage and throttling bits are clear, while the boot-history bits remain set.
+- NetworkManager hotspot creation from the SSH account `z` requires elevated privileges. `sudo` is not passwordless and normal-user `nmcli connection add` is denied. No AP connection has been created yet.
+
+### Entry 9 — First private AP is active
+- The user ran the NetworkManager hotspot command in PuTTY with sudo.
+- Direct inspection confirms `cyberdeck-ap` active on `wlan1`, SSID `CyberdeckLab`, AP mode on 2.4 GHz channel 6. The existing `wlan0` uplink remains active.
+- The user requested direct SSH administrator capability. Preferred implementation: retain SSH login as `z` and grant noninteractive sudo, rather than enabling direct root SSH login. Pending one-time sudoers setup in PuTTY. Explain that this makes the current unencrypted key a full-admin credential and can be revoked by removing the sudoers drop-in and the corresponding authorized key.
+
+### Entry 10 — Admin access enabled; security debt recorded
+**Verified state**
+- Direct SSH as `z` can now run `sudo -n` successfully; verified command identity is root.
+- NetworkManager AP `cyberdeck-ap` is active on `wlan1`, with `ipv4.method=shared` and address `10.42.0.1/24`. Existing `wlan0` uplink remains active.
+
+**Security debt / accepted tradeoff**
+- `/etc/sudoers.d/90-cyberdeck-automation` grants `z` `NOPASSWD: ALL` so unattended SSH administration works.
+- The dedicated SSH key has no passphrase, so anyone who obtains that private key can gain full root access to the Pi. Key is stored locally in this project's `work/ssh/` directory.
+- Track for later review. Revoke by removing `/etc/sudoers.d/90-cyberdeck-automation` and the `codex-cyberdeck-pi400` entry from `/home/z/.ssh/authorized_keys`; optionally replace the SSH key with a passphrase-protected/agent-backed one.
+
+### Entry 11 — What the AP currently provides
+- Confirmed the active NetworkManager profile uses `ipv4.method=shared`.
+- NetworkManager is running a dnsmasq instance bound to `10.42.0.1`; it is offering DHCP leases from `10.42.0.10` through `10.42.0.254` with a 1-hour lease.
+- The AP has its own routed subnet, `10.42.0.0/24`, and the Pi's default route remains through `wlan0`. NetworkManager shared mode provides DNS forwarding and NAT to the current default uplink.
+- No connected clients have been observed yet, so a phone/Retroid client test is still pending.
+- No custom DHCP reservations, local DNS names, DNS filtering/overrides, or custom firewall policy have been added yet.
+
+### Entry 12 — Uplink internet check
+- Confirmed the Pi's default route is via `wlan0` to `192.168.1.254`; DNS uses that gateway.
+- From the Pi, DNS resolution for `example.com` and HTTPS HEAD returned successfully (HTTP 200).
+- Because `cyberdeck-ap` is set to NetworkManager shared mode, clients are configured to NAT through the working uplink. End-to-end internet from a connected AP client remains unverified until a phone/Retroid joins.
+
+### Entry 13 — Uplink profile manager concept
+**Desired behavior**
+- Keep the A7000 AP and local subnet active while the Pi's built-in `wlan0` changes upstream Wi-Fi connections.
+- Let the user save authorized uplink profiles (home/phone hotspot/travel Wi-Fi), choose auto or manual connection, and view current network, signal, connectivity, and captive-portal state.
+- Offline local services should remain available when no saved uplink is reachable; only internet access is lost.
+
+**Auto-selection refinement**
+- NetworkManager autoconnect priority chooses among saved profiles; on equal priority it prefers the most recently used profile. It does not simply choose the nearest saved SSID.
+- Proposed policy for a custom manager: connection priorities first, then available signal/connection health, with a manual override. Exact user preference can be refined after a first profile manager exists.
+
+**Control-center architecture note**
+- The local web control center can manage profiles through a small allowlisted backend API. Avoid exposing an arbitrary root shell to the UI.
+- Current `NOPASSWD: ALL` SSH rule remains a tracked security debt; plan to replace it with narrower project actions once the service design is established.
+
+### Entry 14 — Automatic uplink clarified
+- User wants the Pi to automatically use any previously added/authorized Wi-Fi network as uplink whenever it is in range.
+- Priority is a tie-breaker when multiple saved networks are available at once (for example, school Wi-Fi above the phone hotspot). If only one saved profile is available, use it.
+- Unknown secured networks still require credentials and authorization to be added first; open networks may connect without a stored password, but captive portals can still require sign-in.
+
+### Entry 15 — Lightweight service and resource budget
+- Pi 400 has 4 GB RAM; control center should remain a small local tool.
+- Preferred implementation: static HTML/CSS/JavaScript plus a lightweight Python service, no database or container stack for the first version.
+- Keep the control UI separable from NetworkManager and future NFC/Wi-Fi tools. NetworkManager should continue hosting the AP and bringing up saved links even if the web UI is stopped for resource-heavy lab work.
+- Add resource limits/usage checks only as needed; log memory and CPU observations during later NFC/Wi-Fi activities before expanding the service.
+
+### Entry 16 — Pi Zero 2 W as future node
+- Keep the Zero 2 W as an optional specialized companion, not a general performance accelerator for the Pi 400.
+- Candidate future roles: a separate authorized Wi-Fi observation node or PN532/NFC sensor node after GPIO wiring is added. Inter-board links and power draw must be justified by a specific task.
+- The Pi 400 remains the main AP/router/control-center host for the first release.
+
+### Entry 17 — Portable power later
+- The Pi 400 is currently powered from a wall adapter; no suitable power bank is available yet.
+- Defer portable battery selection until the enclosure and real load are known. Measure the Pi 400, A7000, display (if added), and NFC peripherals under use, then choose a safe regulated 5 V USB-C supply/bank and estimate runtime.
+
+### Entry 18 — Retroid as a possible companion compute node
+- The Retroid Pocket 5 is a future companion device candidate beyond control UI.
+- It cannot transparently add CPU/RAM to the Pi by being plugged in; any compute offload would be an explicit app/service protocol, likely over the private network, with work split between Android and Pi.
+- Keep this as a later experiment after the local API exists. Possible use: Android-side analysis or UI jobs, while the Pi continues to host the AP and NetworkManager.
+
+### Entry 19 — Control center recovery
+- The first AP settings save exposed a missing NetworkManager authorization: starting a protected Wi-Fi sharing profile requires the `org.freedesktop.NetworkManager.wifi.share.protected` Polkit action.
+- Added that action to the control service's explicit allowlist. The service is active, `cyberdeck-ap` is active on `wlan1`, and `iw` confirms SSID `CyberdeckLab` in AP mode on channel 6.
+- The AP restart path and browser-side reconnect experience still need a successful end-to-end client check. A connected phone/Retroid test remains open.
+
+### Entry 20 — Project repository established
+- Created a dedicated Git project for the controller, static UI, deployment policy, README, and this journal.
+- Added ignore rules for local credentials, environment files, Python caches, and logs. SSH keys remain outside the repository under the workspace's `work/ssh/` folder.
+- Skills practiced: Git repository organization, secret hygiene, and documenting a deployable service.
+- AI use: organized existing implementation and build notes into a contributor-readable project; verified the secret exclusions before staging.

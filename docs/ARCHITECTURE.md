@@ -18,12 +18,20 @@ NetworkManager                 wlan0 uplink / wlan1 AP
 
 The Raspberry Pi 400 is the host. The Netgear A7000 is currently `wlan1` and hosts `cyberdeck-ap` / SSID `CyberdeckLab` at `10.42.0.1/24`. The built-in `wlan0` is the upstream Wi-Fi interface. NetworkManager shared mode on the AP provides DHCP, DNS forwarding, and NAT through the Pi's active default route. The AP can remain local when the uplink is absent.
 
+This is a separate routed Layer 3 network for CyberdeckLab clients, not a tagged 802.1Q VLAN. AP clients receive `10.42.0.x/24`, with the Pi at `10.42.0.1` as their local gateway and DNS server. The Pi's `wlan0` separately gets an address from whichever saved uplink is active. Switching uplinks changes the Pi's upstream address and route; it does not move AP clients into the uplink's subnet. NAT carries outbound traffic through the selected uplink.
+
+Observed during the phone-hotspot check: an AP client retained `10.42.0.145`; the Pi's uplink was `172.20.10.10/28` via `172.20.10.1`. NetworkManager reported `ipv4.method=shared`, dnsmasq listened on `10.42.0.1:53` and UDP 67, and a query sent to `10.42.0.1` resolved successfully. The Pi also reported full connectivity and an HTTPS request succeeded.
+
+The private AP subnet is available to devices associated with CyberdeckLab. It is separate from the active uplink subnet and is not a tagged 802.1Q VLAN. Uplink devices do not have a route to AP clients by default; the local control center also binds only to the AP address.
+
+**Desired access policy:** AP clients may initiate connections to the internet and to any reachable device on the active uplink LAN. NetworkManager's shared-mode rules allow forwarding from `wlan1` and masquerade AP client traffic through the Pi's `wlan0` address, so uplink devices see the Pi as the source. Uplink devices do not get a route to the AP subnet and cannot initiate sessions to AP clients by default; no port forwards are configured. A destination device's own firewall or service can still refuse a connection. Clients associated to the same AP may communicate with one another; client-to-client isolation is not configured.
+
 ## Backend responsibilities
 
 `server.py` uses only Python's standard library plus the Raspberry Pi OS `python3-dbus` binding. It has these main areas:
 
 - `run`, `nm_objects`, and profile helpers: fixed-argument local commands and NetworkManager D-Bus operations.
-- `scan_networks`, `_iw_link`, `_ap_clients`, and `status_payload`: current wireless and client state. Client rows are limited to currently associated `wlan1` stations; the service enriches them from DHCP leases when readable, then `/proc/net/arp` for IP/MAC data. It does not need read access to NetworkManager's root-only state directory.
+- `scan_networks`, `_iw_link`, `_ap_clients`, and `status_payload`: current wireless and client state. Client rows are limited to currently associated `wlan1` stations; the service enriches them from DHCP leases when readable, then `/proc/net/arp` for IP/MAC data. If a friendly hostname is unavailable, the UI labels the client `Unnamed Wi-Fi device`. The service does not need read access to NetworkManager's root-only state directory.
 - `UplinkSelector`: every 35 seconds scans and considers only saved profiles with autoconnect enabled. Higher profile priority wins. Equal-priority switching needs a signal improvement of 22 percentage points. It requires two consecutive observations and has a 60-second switch cooldown. Manual mode disables proactive switching.
 - `Handler`: static file serving, session login, same-origin guarded mutations, and JSON API.
 - `_restart_ap`: applies a brief delayed down/up to `cyberdeck-ap` after an AP setting change; client disconnection is expected.
@@ -67,5 +75,5 @@ The systemd unit expects the source at `/opt/cyberdeck-control/server.py`, UI at
 - WPA-Enterprise/EAP and captive portal workflows are not supported.
 - Saved profile prioritization is a lightweight heuristic, not a full route-quality monitor.
 - AP setting save responds before the background AP restart completes. If reactivation fails, the service logs an error but there is no automatic rollback yet.
-- End-to-end client validation (phone/Retroid joins AP and reaches internet) is still needed.
+- A phone-hotspot uplink, AP-client address/DNS path, and client internet have been observed working. Verify a connection to an uplink-LAN service that is actually listening; document client-to-client behavior if it matters for the intended lab use.
 - The current temporary dashboard and AP password is shared during bring-up and intentionally is not recorded in Git. Replace it with distinct strong passwords before relying on the cyberdeck outside this build phase.

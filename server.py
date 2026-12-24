@@ -302,7 +302,7 @@ def _ap_clients() -> list[dict]:
                     continue
             except ValueError:
                 continue
-            found[mac.lower()] = {"name": name if name != "*" else "Unknown device", "ip": ip, "mac": mac.lower()}
+            found[mac.lower()] = {"name": name if name != "*" else "Unnamed Wi-Fi device", "ip": ip, "mac": mac.lower()}
     except OSError:
         pass
     # NetworkManager stores the DHCP lease file in a root-only directory, so
@@ -317,14 +317,14 @@ def _ap_clients() -> list[dict]:
                 continue
             ip, mac = fields[0], fields[3].lower()
             if re.fullmatch(r"[0-9a-f]{2}(?::[0-9a-f]{2}){5}", mac) and mac != "00:00:00:00:00:00":
-                found.setdefault(mac, {"name": "Unknown device", "ip": ip, "mac": mac})
+                found.setdefault(mac, {"name": "Unnamed Wi-Fi device", "ip": ip, "mac": mac})
     except OSError:
         pass
     try:
         output = run(["/usr/sbin/iw", "dev", WLAN_AP, "station", "dump"], timeout=3.0)
         present = {m.lower() for m in re.findall(r"^Station\s+([0-9a-fA-F:]{17})", output, re.M)}
         if present:
-            return [found.get(m, {"name": "Unknown device", "ip": "No IP yet", "mac": m}) for m in sorted(present)]
+            return [found.get(m, {"name": "Unnamed Wi-Fi device", "ip": "No IP yet", "mac": m}) for m in sorted(present)]
         return []
     except ApiError:
         # If station inspection fails, retain DHCP leases as a useful fallback.

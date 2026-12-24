@@ -20,12 +20,14 @@ The current Windows workspace keeps the key and host database in the sibling `wo
 - Private key: `work/ssh/cyberdeck_pi400_ed25519`
 - Known hosts: `work/ssh/known_hosts`
 - Pi account: `z`
-- Last observed Pi LAN address: `192.168.1.234` (DHCP may change it; verify before use)
+- Current Pi AP address: `10.42.0.1` (reachable while connected to CyberdeckLab)
+- Trusted host-key alias: `192.168.1.234` (the known-host record was established at this address before the uplink changed; SSH verified the same key at `10.42.0.1`)
 
 From the repository root in PowerShell:
 
 ```powershell
-$PiHost = "192.168.1.234"
+$PiHost = "10.42.0.1"
+$HostKeyAlias = "192.168.1.234"
 $PiUser = "z"
 $WorkspaceWork = Split-Path -Parent (Get-Location)
 $KeyPath = Join-Path $WorkspaceWork "ssh\cyberdeck_pi400_ed25519"
@@ -34,6 +36,7 @@ $KnownHostsPath = Join-Path $WorkspaceWork "ssh\known_hosts"
 ssh -i $KeyPath `
   -o BatchMode=yes `
   -o StrictHostKeyChecking=yes `
+  -o HostKeyAlias=$HostKeyAlias `
   -o UserKnownHostsFile=$KnownHostsPath `
   "$PiUser@$PiHost" "hostname; id; nmcli -f NAME,DEVICE connection show --active"
 ```

@@ -9,12 +9,12 @@ Build a custom, portable security lab around the Raspberry Pi 400. It should pro
 - **Wi-Fi adapter:** Netgear Nighthawk AC1900 USB adapter, model A7000. On the current Pi kernel it is detected as `rtw88_8814au`; `wlan1` runs the AP and `wlan0` is the uplink.
 - **NFC:** PN532 module, for supported read/write experiments and authorized emulation tests with tags/cards the builder owns or is explicitly authorized to test. Wiring is not selected yet.
 - **Control device:** Retroid Pocket 5 and phone connect as clients. A future native Android app or explicit compute worker remains optional.
-- **Network use:** The private AP stays local offline and uses only saved authorized uplinks. Wi-Fi security testing is scoped to owned or explicitly authorized networks and devices.
+- **Network use:** `CyberdeckLab` is a separate routed/NAT AP subnet that stays local offline and uses saved authorized uplinks. AP clients may initiate traffic to any reachable uplink device and the internet; unsolicited inbound access from the uplink is not routed to AP clients by default. Wi-Fi security testing is scoped to owned or explicitly authorized networks and devices.
 
 ## Current verified state
 - `cyberdeck-ap` is enabled for autoconnect and active on `wlan1`, SSID `CyberdeckLab`, channel 6, address `10.42.0.1/24`.
 - The lightweight control service is enabled and active at `http://10.42.0.1:8080`; its direct API login, AP settings update, AP restart, and status read have succeeded.
-- The current uplink is `SARI FAMILY` on `wlan0`. Pi-side internet access was verified earlier. Phone/Retroid DHCP, DNS, and internet through the AP still need an on-device check.
+- Current phone-hotspot uplink: `wlan0` received `172.20.10.10/28` via `172.20.10.1`; the AP client retained `10.42.0.145`. NetworkManager reports full connectivity; HTTPS and a DNS query sent to `10.42.0.1` succeeded.
 - Current undervoltage/throttling flags were clear after changing from PC USB power to a MacBook USB-C charger; the recorded `0x50000` contains historical flags.
 - The controller credentials and SSH private key are excluded from Git. SSH account `z` still has a recorded passwordless full-sudo security debt.
 ## Build log
@@ -51,7 +51,7 @@ Build a custom, portable security lab around the Raspberry Pi 400. It should pro
 | I-01 | Pi 400 OS/version unknown | Resolved | Raspberry Pi OS based on Debian 13 Trixie, 64-bit. |
 | I-02 | A7000 Linux AP/monitor support unknown | Resolved for current roles | Detected as `rtw88_8814au`; `wlan1` AP activation verified. Monitor mode is advertised but no monitor-mode workflow has been exercised yet. |
 | I-03 | PN532 wiring/interface not selected | Open | Identify the exact board and choose I2C/SPI/UART wiring before attaching it. |
-| I-04 | AP client DHCP/DNS/internet path unverified | Open | Join from a phone or Retroid, check lease and control page, then verify internet through an active uplink. |
+| I-04 | Verify AP-to-uplink service access and document client scope | Open | Shared-mode rules allow AP clients to initiate traffic to reachable uplink hosts; confirm a real service where one is available. Uplink devices cannot initiate to AP clients by default. Decide whether AP clients should reach one another.
 | I-05 | SSH `z` account has passwordless full sudo | Open security debt | Narrow/remove `/etc/sudoers.d/90-cyberdeck-automation` and rotate/revoke the automation SSH key when the service workflow no longer needs it. |
 | I-06 | A7000 USB fit and portable power | Deferred | Add strain relief in the enclosure; measure real load before selecting a battery. |
 ## LinkedIn story notes
@@ -234,3 +234,21 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - Direct API login with the new password and AP settings update/restart succeeded. Uplink API reports internet available. At the last check, the Wi-Fi station table was empty, so the client-list fallback still needs verification after the user reconnects.
 - Skills practiced: client inventory debugging across 802.11 association, ARP, and DHCP state; accessibility and sign-in feedback.
 - AI use: inspected the service and Pi state, then made the smallest code change to use already-readable system state rather than granting more permissions.
+
+### Entry 25 — Hotspot uplink and private subnet clarified
+- The user switched the saved uplink to a phone hotspot while remaining connected to `CyberdeckLab` and reported internet access still worked.
+- Verified on the Pi: the AP uses NetworkManager `ipv4.method=shared`; `wlan1` is `10.42.0.1/24`; the connected client lease is `10.42.0.145`; `wlan0` received `172.20.10.10/28` from the hotspot with default route `172.20.10.1`.
+- Verified dnsmasq listeners on `10.42.0.1:53` and UDP 67. A DNS lookup sent to `10.42.0.1` resolved. The controller reported full uplink connectivity and an HTTPS request succeeded.
+- The user initially described selected upstream-device access, then revised that in Entry 26 to normal outbound access to any reachable uplink device. Entry 26 is the current design direction.
+- The connected device appears in the dashboard as `Unnamed Wi-Fi device` because a friendly hostname was unavailable; its IP and MAC are shown. The client detection path is now confirmed.
+- Skills practiced: tracing private and uplink addressing, DHCP leases, DNS service, and routed connectivity across an uplink change.
+- AI use: checked live NetworkManager, DHCP, DNS, radio, route, and HTTPS state over the trusted SSH path; no home internet shutdown was needed.
+
+### Entry 26 — Network boundary clarified and verified
+- The user clarified they want a separate private AP subnet for their clients, with normal outbound access to any reachable device on the current uplink LAN and to the internet. They do not want a per-device allowlist.
+- Inspected the live NetworkManager nftables table: traffic sourced from `10.42.0.0/24` on `wlan1` is forwarded; source NAT masquerades it through the uplink. Replies in established/related flows can return to AP clients. No port forwards are configured. Uplink devices therefore see the Pi's uplink address and do not have a route for initiating traffic into the AP subnet.
+- `wlan1` clients and the AP service remain on `10.42.0.0/24`; the phone hotspot provides `wlan0` `172.20.10.10/28`. A DHCP lease for client `10.42.0.145` was observed. DNS was listening on `10.42.0.1:53`, a query to that address resolved, the Pi reported full connectivity, and HTTPS returned 200.
+- This is a routed/NAT network that behaves as a separate private segment; it is not a tagged 802.1Q VLAN. The current shared-mode rules permit same-AP client forwarding. No client-isolation rules are configured.
+- User-provided UX feedback confirmed the connected client appears as `Unnamed Wi-Fi device`; IP/MAC visibility works when associated. A friendly hostname is not always available.
+- Skills practiced: reading live nftables forwarding/NAT rules and distinguishing local AP, uplink, and client address scopes.
+- AI use: verified the live network without interrupting home internet, then reconciled the intended topology and firewall behavior in contributor docs.

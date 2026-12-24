@@ -1,6 +1,6 @@
 # Agent and contributor instructions
 
-This file is the starting point for any human or AI agent working in this repository. Read it before changing code. Then read `README.md`, `docs/ARCHITECTURE.md`, `docs/PI_ACCESS.md`, and the current end of `docs/BUILD_JOURNAL.md`.
+This file is the starting point for any human or AI agent working in this repository. Read it before changing code. Then read `README.md`, `docs/ARCHITECTURE.md`, `docs/PI_ACCESS.md`, `docs/HANDOFF.md`, and the current end of `docs/BUILD_JOURNAL.md`.
 
 ## Project intent
 
@@ -17,6 +17,7 @@ For authorized SSH access, read `docs/PI_ACCESS.md`. The repo contains no key or
 - `deploy/` has the systemd unit and Polkit allowlist.
 - `docs/ARCHITECTURE.md` describes the runtime, API, and deployment assumptions.
 - `docs/PI_ACCESS.md` explains the owner-provisioned local SSH path and access limits.
+- `docs/HANDOFF.md` summarizes the latest live state and priority for the next agent.
 - `docs/BUILD_JOURNAL.md` is the authoritative project history, decisions, issue tracker, learning notes, and AI-use record.
 
 ## Change workflow

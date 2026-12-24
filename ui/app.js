@@ -115,7 +115,7 @@ function renderClients(clients) {
   for (const client of clients) {
     const row = document.createElement("div");
     row.className = "client-row";
-    for (const [value, strong] of [[client.name || "Unknown device", true], [client.ip || "No IP", false], [client.mac || "Unknown MAC", false]]) {
+    for (const [value, strong] of [[client.name || "Unnamed Wi-Fi device", true], [client.ip || "No IP", false], [client.mac || "Unknown MAC", false]]) {
       const cell = document.createElement(strong ? "strong" : "span");
       cell.textContent = value;
       row.append(cell);

@@ -22,6 +22,8 @@ This is a separate routed Layer 3 network for CyberdeckLab clients, not a tagged
 
 Observed during the phone-hotspot check: an AP client retained `10.42.0.145`; the Pi's uplink was `172.20.10.10/28` via `172.20.10.1`. NetworkManager reported `ipv4.method=shared`, dnsmasq listened on `10.42.0.1:53` and UDP 67, and a query sent to `10.42.0.1` resolved successfully. The Pi also reported full connectivity and an HTTPS request succeeded.
 
+From that same AP client, a DNS query sent directly to the home uplink gateway at `192.168.1.254` later succeeded. A direct DNS query to the phone-hotspot gateway at `172.20.10.1` timed out. This shows one reachable uplink-LAN service and one target that did not answer; it does not imply an allowlist. The forwarding path permits outbound AP-client traffic, while each uplink device decides which services to answer.
+
 The private AP subnet is available to devices associated with CyberdeckLab. It is separate from the active uplink subnet and is not a tagged 802.1Q VLAN. Uplink devices do not have a route to AP clients by default; the local control center also binds only to the AP address.
 
 **Desired access policy:** AP clients may initiate connections to the internet and to any reachable device on the active uplink LAN. NetworkManager's shared-mode rules allow forwarding from `wlan1` and masquerade AP client traffic through the Pi's `wlan0` address, so uplink devices see the Pi as the source. Uplink devices do not get a route to the AP subnet and cannot initiate sessions to AP clients by default; no port forwards are configured. A destination device's own firewall or service can still refuse a connection. Clients associated to the same AP may communicate with one another; client-to-client isolation is not configured.
@@ -75,5 +77,5 @@ The systemd unit expects the source at `/opt/cyberdeck-control/server.py`, UI at
 - WPA-Enterprise/EAP and captive portal workflows are not supported.
 - Saved profile prioritization is a lightweight heuristic, not a full route-quality monitor.
 - AP setting save responds before the background AP restart completes. If reactivation fails, the service logs an error but there is no automatic rollback yet.
-- A phone-hotspot uplink, AP-client address/DNS path, and client internet have been observed working. Verify a connection to an uplink-LAN service that is actually listening; document client-to-client behavior if it matters for the intended lab use.
+- A phone-hotspot uplink, AP-client address/DNS path, client internet, and direct access to the home gateway's DNS service have been observed. Other uplink devices may not expose services or answer requests; document client-to-client behavior if it matters for the intended lab use.
 - The current temporary dashboard and AP password is shared during bring-up and intentionally is not recorded in Git. Replace it with distinct strong passwords before relying on the cyberdeck outside this build phase.

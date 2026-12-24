@@ -13,9 +13,10 @@ Read this page first for a current snapshot, then follow [`AGENTS.md`](../AGENTS
 Last verified on the Pi 400:
 
 - `cyberdeck-ap` is active/autoconnect on A7000 `wlan1`, SSID `CyberdeckLab`, address `10.42.0.1/24`.
-- Built-in `wlan0` was connected to the user's phone hotspot at `172.20.10.10/28`, gateway `172.20.10.1`.
+- The last uplink switch test moved `wlan0` to the phone hotspot (`172.20.10.10/28` via `172.20.10.1`) while the AP client kept `10.42.0.145`. Automatic mode later switched back to the saved home uplink (`192.168.1.234/24` via `192.168.1.254`). Both saved profiles have priority `0`; equal-priority profiles can switch based on signal after repeated scans. The exact trigger was not logged.
 - The user's AP client had DHCP address `10.42.0.145`; it appeared in the dashboard as `Unnamed Wi-Fi device` with IP/MAC because no friendly hostname was provided.
 - NetworkManager shared mode is active. Its `nm-shared-wlan1` nftables table forwards AP-client traffic and masquerades it out the active uplink. DNS listens on `10.42.0.1:53`, DHCP on UDP 67. AP client DNS resolution and Pi HTTPS connectivity were observed.
+- From the AP client, a direct DNS query to the home uplink gateway `192.168.1.254` succeeded. The same query to the phone-hotspot gateway `172.20.10.1` timed out, likely because that gateway did not answer the service request; this is not evidence of an allowlist.
 - The user reported that internet continued working after switching from home Wi-Fi to the phone hotspot. No home-internet outage was needed for the check.
 - The local control service is enabled and running at `http://10.42.0.1:8080`.
 - The user chose a temporary shared build password for the AP and control page. It is intentionally not recorded in this public repository; obtain it from the user if needed. Recommend distinct stronger credentials before regular field use.
@@ -38,8 +39,8 @@ To work on the live Pi, the runtime must be trusted, attached to CyberdeckLab (o
 
 ## Highest-value next work
 
-1. Let the user finish a client internet check and report results without asking for command-by-command output. Current DHCP/DNS/uplink checks already succeeded.
-2. Verify access to one actual uplink-LAN service if the user identifies a reachable target. Respect that target's own authorization and firewall. Do not add a per-device allowlist; the user clarified they want normal outbound access to reachable uplink devices.
+1. Baseline AP-client DHCP, DNS, and HTTPS access are now verified. If validating an uplink LAN target, choose a service known to be listening; one gateway answered DNS while the phone hotspot gateway did not.
+2. Verify access to another actual uplink-LAN service if a reachable target is available. Respect that target's own authorization and firewall. Do not add a per-device allowlist; the user wants normal outbound access to reachable uplink devices.
 3. Ask whether same-AP clients should be able to communicate; current rules permit it.
 4. Make password-change/rollback behavior safer and replace temporary shared credentials with distinct strong values when the user is ready.
 5. Continue the hardware tracks: identify PN532 board/interface and owned-tag experiments; later add A7000 strain relief and measure portable power needs.

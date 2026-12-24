@@ -14,7 +14,7 @@ Build a custom, portable security lab around the Raspberry Pi 400. It should pro
 ## Current verified state
 - `cyberdeck-ap` is enabled for autoconnect and active on `wlan1`, SSID `CyberdeckLab`, channel 6, address `10.42.0.1/24`.
 - The lightweight control service is enabled and active at `http://10.42.0.1:8080`; its direct API login, AP settings update, AP restart, and status read have succeeded.
-- Current phone-hotspot uplink: `wlan0` received `172.20.10.10/28` via `172.20.10.1`; the AP client retained `10.42.0.145`. NetworkManager reports full connectivity; HTTPS and a DNS query sent to `10.42.0.1` succeeded.
+- Most recent state: `wlan0` is back on the saved home uplink at `192.168.1.234/24` via `192.168.1.254`; the AP client retained `10.42.0.145`. Earlier phone-hotspot path (`172.20.10.10/28`) passed DNS through `10.42.0.1` and Pi HTTPS checks.
 - Current undervoltage/throttling flags were clear after changing from PC USB power to a MacBook USB-C charger; the recorded `0x50000` contains historical flags.
 - The controller credentials and SSH private key are excluded from Git. SSH account `z` still has a recorded passwordless full-sudo security debt.
 ## Build log
@@ -51,7 +51,7 @@ Build a custom, portable security lab around the Raspberry Pi 400. It should pro
 | I-01 | Pi 400 OS/version unknown | Resolved | Raspberry Pi OS based on Debian 13 Trixie, 64-bit. |
 | I-02 | A7000 Linux AP/monitor support unknown | Resolved for current roles | Detected as `rtw88_8814au`; `wlan1` AP activation verified. Monitor mode is advertised but no monitor-mode workflow has been exercised yet. |
 | I-03 | PN532 wiring/interface not selected | Open | Identify the exact board and choose I2C/SPI/UART wiring before attaching it. |
-| I-04 | Verify AP-to-uplink service access and document client scope | Open | Shared-mode rules allow AP clients to initiate traffic to reachable uplink hosts; confirm a real service where one is available. Uplink devices cannot initiate to AP clients by default. Decide whether AP clients should reach one another.
+| I-04 | Verify AP-client DHCP/DNS/internet and uplink reachability | Verified for baseline | AP client obtained `10.42.0.145`, DNS through `10.42.0.1` and direct home-gateway DNS worked, and HTTPS from the AP client returned 200. Other target services may enforce their own firewall.
 | I-05 | SSH `z` account has passwordless full sudo | Open security debt | Narrow/remove `/etc/sudoers.d/90-cyberdeck-automation` and rotate/revoke the automation SSH key when the service workflow no longer needs it. |
 | I-06 | A7000 USB fit and portable power | Deferred | Add strain relief in the enclosure; measure real load before selecting a battery. |
 ## LinkedIn story notes
@@ -252,3 +252,25 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - User-provided UX feedback confirmed the connected client appears as `Unnamed Wi-Fi device`; IP/MAC visibility works when associated. A friendly hostname is not always available.
 - Skills practiced: reading live nftables forwarding/NAT rules and distinguishing local AP, uplink, and client address scopes.
 - AI use: verified the live network without interrupting home internet, then reconciled the intended topology and firewall behavior in contributor docs.
+
+### Entry 27 — Automatic uplink returned to home profile
+- After the user manually connected the saved phone-hotspot profile, the Pi was later observed back on the saved home profile while the mode remained `auto` and the AP client remained connected.
+- The profile API showed two saved autoconnect profiles, both at priority `0`. In auto mode, equal-priority profiles can switch based on signal difference after repeated scans. The service does not retain candidate scan history, so the exact trigger was not confirmed; the phone hotspot may have become weaker or unavailable.
+- The user can set Manual mode to keep a selected profile during a test, or set a preferred network to a higher priority for automatic use. Dashboard copy now warns that Auto may choose another profile after a manual connect.
+- A direct DNS query from the AP client to the phone hotspot gateway `172.20.10.1` timed out; DNS through the AP resolver `10.42.0.1` had succeeded. This shows the gateway did not answer that direct probe in this run; it does not by itself invalidate the shared-mode forwarding rules. Keep an uplink-device service reachability check open.
+- Skills practiced: interpreting profile priority behavior and distinguishing routing permission from a target device's service/firewall response.
+- AI use: compared live connection state and sanitized profile metadata, then documented the behavior without changing user priorities or disabling home internet.
+
+### Entry 28 — Direct uplink-LAN service check
+- From the AP-connected PC, sent a DNS lookup directly to the current home uplink gateway `192.168.1.254`; it returned valid addresses. This confirms AP-client traffic can reach at least one uplink-LAN service through the Pi's shared/NAT path.
+- The same direct DNS query to the phone-hotspot gateway `172.20.10.1` timed out when that was the uplink. The hotspot gateway did not answer this service request; it does not establish that AP forwarding is blocked.
+- Issue I-04 is partially verified. Other uplink devices may not expose services or may filter clients. The intended behavior remains normal outbound access to any reachable uplink device, not an allowlist.
+- Skills practiced: distinguishing a routing path from target service availability and interpreting a client-originated request.
+- AI use: performed a read-only DNS request from the AP-connected PC; no configuration or firewall state changed.
+
+### Entry 29 — AP client internet confirmed
+- From the PC connected to `CyberdeckLab`, resolved `example.com` through the AP DNS service and directly through the home uplink gateway, then made an HTTPS HEAD request to `https://example.com` that returned HTTP 200.
+- Together with the live DHCP lease `10.42.0.145` and the already-verified NetworkManager shared/nftables rules, this confirms the baseline private subnet, DNS, NAT, and internet path without interrupting the home connection.
+- The phone hotspot's gateway did not answer a direct DNS query in its earlier test. That is a target-service behavior; the Pi's phone-hotspot internet path itself reported full connectivity and HTTPS succeeded.
+- Skills practiced: verifying the end-to-end client path from DHCP through DNS and HTTPS while preserving the existing uplink.
+- AI use: performed read-only network requests from the AP-connected PC and recorded the results; no home network was disabled.

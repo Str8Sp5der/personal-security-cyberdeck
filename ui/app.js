@@ -188,7 +188,12 @@ function makeProfile(profile) {
   connect.className = "small-button";
   connect.textContent = profile.active ? "Connected" : "Connect";
   connect.disabled = Boolean(profile.active);
-  connect.addEventListener("click", () => runAction(connect, () => api(`/api/profiles/${encodeURIComponent(profile.id)}/connect`, { method: "POST" }), "Connecting to saved network…"));
+  connect.addEventListener("click", () => {
+    const message = modeSelect.value === "auto"
+      ? "Connection requested. Automatic mode may choose another saved network by priority and signal."
+      : "Connection requested. Manual mode will keep this choice.";
+    runAction(connect, () => api(`/api/profiles/${encodeURIComponent(profile.id)}/connect`, { method: "POST" }), message);
+  });
 
   const remove = document.createElement("button");
   remove.type = "button";

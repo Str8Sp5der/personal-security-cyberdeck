@@ -308,3 +308,11 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - Started a local dashboard feature: authenticated explicit scan endpoint and UI panel, with fixed read-only commands and no tag persistence/write/emulation. The controller service unit adds only the existing `spi` supplementary group for device access. The A7000 remains unplugged, so the AP-bound web service cannot be deployed or reviewed in the dashboard until that interface is restored.
 - Skills practiced: matching hardware to SPI device nodes, using libnfc to identify a PN532, and separating reader detection from tag polling.
 - AI use: installed the distro-provided tools, executed a read-only hardware probe over SSH, and began the bounded dashboard integration. No card or tag data was read.
+
+### Entry 35 — NFC dashboard deployed
+- After the user reconnected the A7000, verified `wlan1` was connected to `cyberdeck-ap` and the existing service was listening on `10.42.0.1:8080`.
+- Backed up the live controller/UI/unit under root-only `/var/backups/cyberdeck-control-pre-nfc-1`, deployed commit `5023f2b`, added `SupplementaryGroups=spi`, reloaded systemd, and restarted the control service. It returned active and bound to the AP address.
+- Confirmed the service's supplementary group is `spi`, the served HTML includes the NFC panel, the served JavaScript posts to `/api/nfc/scan`, and an unauthenticated POST was rejected (403 due to same-origin guard). No authenticated tag scan was run and no tag UID was collected.
+- On the user's later A7000 reconnect, a fresh strict-host-key SSH check again showed `cyberdeck-ap` on `wlan1`, the home uplink on `wlan0`, and the control service active/listening on `10.42.0.1:8080` with supplementary group `spi`.
+- Skills practiced: staged deployment with a rollback copy, service group permissions, and checking static assets/auth guards after restart.
+- AI use: deployed the reviewed endpoint/UI and verified service state and protected routing over SSH. No tag was read.

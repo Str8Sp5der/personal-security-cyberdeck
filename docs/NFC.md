@@ -61,4 +61,4 @@ For this board's SPI setup, use the following pin labels from the small connecto
 
 ## Current status
 
-The owner wired the small header and powered the Pi. `nfc-scan-device -v` over SSH opened `pn532_spi:/dev/spidev0.0:500000` and identified `PN532 v1.6`; SPI device nodes are present and the boot kernel log showed no SPI/PN532 errors. Debian `libnfc-bin` is installed. The wired link is confirmed, but no NFC tag has been scanned. The Netgear A7000 is currently unplugged; because the control center binds only to the AP address, dashboard deployment/checking must wait until the AP interface is back.
+The owner wired the small header and powered the Pi. `nfc-scan-device -v` over SSH opened `pn532_spi:/dev/spidev0.0:500000` and identified `PN532 v1.6`; SPI device nodes are present and the boot kernel log showed no SPI/PN532 errors. Debian `libnfc-bin` is installed. The owner reconnected the A7000; the AP and control service are active, and the NFC UI/API files are deployed with the service's `spi` group access. The static NFC panel assets were confirmed served and the unauthenticated scan request was rejected. No tag has been scanned yet.

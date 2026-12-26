@@ -63,7 +63,7 @@ The static UI is served at `/`, `/ui/index.html`, `/ui/app.js`, and `/ui/styles.
 
 ## NFC integration
 
-The PN532 is an HW-230/ITEAD-style board and is verified communicating as `PN532 v1.6` over SPI. See [`NFC.md`](NFC.md) for the pin map and bring-up record. Local code now has a bounded explicit scan route and authenticated UI panel; deployment awaits restoration of the A7000 AP interface. The scan only returns chip model and, when present, a tag's technology/UID. It does not store tag data. Do not claim generic card cloning or emulation support: supported behavior depends on the tag type and library.
+The PN532 is an HW-230/ITEAD-style board and is verified communicating as `PN532 v1.6` over SPI. See [`NFC.md`](NFC.md) for the pin map and bring-up record. The bounded explicit scan route and authenticated UI panel are deployed. The scan only returns chip model and, when present, a tag's technology/UID. It does not store tag data. Do not claim generic card cloning or emulation support: supported behavior depends on the tag type and library.
 
 ## Security boundaries
 

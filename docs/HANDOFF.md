@@ -43,7 +43,7 @@ To work on the live Pi, the runtime must be trusted, attached to CyberdeckLab (o
 2. Verify access to another actual uplink-LAN service if a reachable target is available. Respect that target's own authorization and firewall. Do not add a per-device allowlist; the user wants normal outbound access to reachable uplink devices.
 3. Ask whether same-AP clients should be able to communicate; current rules permit it.
 4. Make password-change/rollback behavior safer and replace temporary shared credentials with distinct strong values when the user is ready.
-5. PN532 SPI detection is verified as `PN532 v1.6`. Review/deploy the current NFC panel/backend changes once the A7000 AP interface is restored; then test no-tag behavior and scan a tag the user owns. See [`docs/NFC.md`](NFC.md). Later add A7000 strain relief and measure portable power needs.
+5. PN532 SPI detection is verified as `PN532 v1.6`, and the authenticated scan panel is deployed. Next, have the user view it on the AP and, if they have a plain owned tag, test a read; no tag has been scanned yet. See [`docs/NFC.md`](NFC.md). Later add A7000 strain relief and measure portable power needs.
 6. Evaluate WPA-Enterprise/captive-portal support only when needed. Do not claim support in the current profile manager.
 7. After NFC work, decide whether the user wants a separate VPN endpoint into their home LAN; current AP sharing is routed/NAT and does not create a VPN.
 

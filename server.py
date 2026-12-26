@@ -41,6 +41,7 @@ sessions: dict[str, float] = {}
 login_failures: dict[str, tuple[int, float]] = {}
 state_lock = threading.RLock()
 nm_lock = threading.RLock()
+nfc_lock = threading.Lock()
 
 
 class ApiError(Exception):
@@ -68,6 +69,47 @@ def run(args: list[str], timeout: float = 10.0) -> str:
         # nmcli errors may echo SSIDs or other submitted text. Do not expose them.
         raise ApiError(503, "NetworkManager could not complete that action.")
     return result.stdout.strip()
+
+
+def nfc_scan() -> dict:
+    """Perform one bounded, read-only scan with the locally attached PN532."""
+    env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8",
+           "LIBNFC_DEVICE": "pn532_spi:/dev/spidev0.0:500000"}
+    with nfc_lock:
+        try:
+            reader = subprocess.run(
+                ["nfc-scan-device", "-v"], stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                timeout=5.0, check=False, env=env,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ApiError(504, "The NFC reader did not respond in time.") from exc
+        reader_text = f"{reader.stdout}\n{reader.stderr}"
+        chip_match = re.search(r"^chip:\s*(.+?)\s*$", reader_text, re.MULTILINE)
+        if reader.returncode != 0 or not chip_match:
+            raise ApiError(503, "The NFC reader is not responding. Check its power, SPI mode, and wiring.")
+
+        try:
+            scan = subprocess.run(
+                ["nfc-list", "-v"], stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                timeout=5.0, check=False, env=env,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ApiError(504, "The NFC scan timed out. Try again with one tag close to the reader.") from exc
+        scan_text = f"{scan.stdout}\n{scan.stderr}"
+        if re.search(r"\b(?:0 target(?:s)? found|no target found)\b", scan_text, re.IGNORECASE):
+            return {"reader": {"connected": True, "chip": chip_match.group(1)}, "tag": None}
+        uid_match = re.search(
+            r"UID(?:\s*\([^)]*\))?:\s*((?:[0-9a-fA-F]{2}[ :.-]*){4,10})",
+            scan_text,
+        )
+        if scan.returncode != 0 or not uid_match:
+            raise ApiError(503, "The NFC reader responded, but the tag scan could not be completed.")
+        uid = " ".join(re.findall(r"[0-9a-fA-F]{2}", uid_match.group(1))).upper()
+        technology = "ISO/IEC 14443A" if "14443A" in scan_text else "NFC tag"
+        return {"reader": {"connected": True, "chip": chip_match.group(1)},
+                "tag": {"technology": technology, "uid": uid}}
 
 
 def nm_objects():
@@ -602,6 +644,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, {"ok": True}, [("Set-Cookie", f"{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")])
                 return
             if not self._api_guard(mutation=True):
+                return
+            if path == "/api/nfc/scan":
+                self._json(HTTPStatus.OK, nfc_scan())
                 return
             if path == "/api/profiles":
                 payload = self._body()

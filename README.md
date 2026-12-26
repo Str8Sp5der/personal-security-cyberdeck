@@ -34,7 +34,7 @@ Do not commit credentials, private keys, device-specific configuration, or passw
 
 ## Development
 
-The controller targets the Raspberry Pi OS system Python and its installed `python3-dbus` binding. The service runs on the AP address only. The unit file and Polkit policy are in `deploy/`; deployment and rollback notes will be expanded as the setup stabilizes.
+The controller targets the Raspberry Pi OS system Python and its installed `python3-dbus` binding. The service runs on the AP address only. The unit file and Polkit policy are in `deploy/`; deployment and rollback notes will be expanded as the setup stabilizes. The PN532 read-only dashboard feature uses Debian's `libnfc-bin` and the enabled SPI0 interface.
 
 No external Python packages or frontend build chain are required by the current implementation.
 

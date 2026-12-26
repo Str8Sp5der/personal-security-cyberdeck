@@ -179,6 +179,18 @@
           </div>
           <div id="clients" class="client-list"><div class="empty-state">No client information yet.</div></div>
         </section>
+
+        <section class="panel nfc-panel" aria-labelledby="nfc-title">
+          <div class="section-heading add-heading">
+            <div>
+              <p class="eyebrow">LOCAL HARDWARE / 01</p>
+              <h2 id="nfc-title">NFC reader</h2>
+            </div>
+            <button id="nfc-scan-button" class="primary-button nfc-scan-button" type="button">Scan for tag</button>
+          </div>
+          <p class="section-note">Place a tag you own near the PN532 antenna, then scan. This reads the tag type and UID only; it does not write to the tag.</p>
+          <div id="nfc-result" class="nfc-result" role="status" aria-live="polite">Reader has not been checked.</div>
+        </section>
       </main>
 
       <footer><span>CYBERDECK / LOCAL ONLY</span><span id="last-updated">Waiting for status</span></footer>

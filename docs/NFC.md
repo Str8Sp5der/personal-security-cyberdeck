@@ -61,4 +61,4 @@ For this board's SPI setup, use the following pin labels from the small connecto
 
 ## Current status
 
-The owner photos and pin reading identify the board's small header and labels. A read-only SSH check found the Pi running Debian-based Raspberry Pi OS 64-bit and found SPI disabled. SPI has now been enabled with Raspberry Pi's `raspi-config` setting; the Pi has not yet rebooted, so `/dev/spidev0.0` is not available until after restart. `python3-spidev` is already installed and Debian's `libnfc-bin` is available; the first driver path will be selected after the physical link is in place. No PN532 wires have been attached yet.
+The owner wired the small header and powered the Pi. `nfc-scan-device -v` over SSH opened `pn532_spi:/dev/spidev0.0:500000` and identified `PN532 v1.6`; SPI device nodes are present and the boot kernel log showed no SPI/PN532 errors. Debian `libnfc-bin` is installed. The wired link is confirmed, but no NFC tag has been scanned. The Netgear A7000 is currently unplugged; because the control center binds only to the AP address, dashboard deployment/checking must wait until the AP interface is back.

@@ -16,6 +16,8 @@ const modeSelect = document.querySelector("#mode-select");
 const scanPanel = document.querySelector("#scan-panel");
 const scanResults = document.querySelector("#scan-results");
 const scanSearch = document.querySelector("#scan-search");
+const nfcScanButton = document.querySelector("#nfc-scan-button");
+const nfcResult = document.querySelector("#nfc-result");
 let scannedNetworks = [];
 let authenticated = false;
 let busy = false;
@@ -288,6 +290,45 @@ async function scanNearbyNetworks() {
   }
 }
 
+async function scanNfcTag() {
+  nfcScanButton.disabled = true;
+  nfcScanButton.textContent = "Scanning…";
+  nfcResult.className = "nfc-result pending";
+  nfcResult.textContent = "Checking the PN532 reader…";
+  try {
+    const result = await api("/api/nfc/scan", { method: "POST" });
+    const reader = result?.reader || {};
+    if (!reader.connected) {
+      nfcResult.className = "nfc-result error";
+      nfcResult.textContent = "PN532 reader not detected. Check its SPI connection and power.";
+      return;
+    }
+    if (!result.tag) {
+      nfcResult.className = "nfc-result success";
+      nfcResult.textContent = `Reader ready (${reader.chip || "PN532"}). No tag detected. Hold an owned NFC tag close to the antenna and scan again.`;
+      return;
+    }
+    const technology = String(result.tag.technology || "NFC tag").slice(0, 80);
+    const uid = String(result.tag.uid || "Unavailable").slice(0, 80);
+    nfcResult.className = "nfc-result success";
+    nfcResult.replaceChildren();
+    const readerLine = document.createElement("span");
+    readerLine.textContent = `Reader ready (${reader.chip || "PN532"})`;
+    const technologyLine = document.createElement("strong");
+    technologyLine.textContent = `Tag type: ${technology}`;
+    const uidLine = document.createElement("code");
+    uidLine.textContent = `UID: ${uid}`;
+    nfcResult.append(readerLine, technologyLine, uidLine);
+  } catch (error) {
+    if (error.status === 401) return showLogin("Your session expired. Sign in again.");
+    nfcResult.className = "nfc-result error";
+    nfcResult.textContent = `NFC scan failed: ${error.message}`;
+  } finally {
+    nfcScanButton.disabled = false;
+    nfcScanButton.textContent = "Scan for tag";
+  }
+}
+
 async function refresh() {
   if (!authenticated) return;
   try {
@@ -426,6 +467,7 @@ modeSelect.addEventListener("change", async () => {
 
 document.querySelector("#refresh-button").addEventListener("click", refresh);
 document.querySelector("#scan-button").addEventListener("click", scanNearbyNetworks);
+nfcScanButton.addEventListener("click", scanNfcTag);
 scanSearch.addEventListener("input", renderScanResults);
 
 async function bootstrap() {

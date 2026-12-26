@@ -36,6 +36,7 @@ The private AP subnet is available to devices associated with CyberdeckLab. It i
 - `scan_networks`, `_iw_link`, `_ap_clients`, and `status_payload`: current wireless and client state. Client rows are limited to currently associated `wlan1` stations; the service enriches them from DHCP leases when readable, then `/proc/net/arp` for IP/MAC data. If a friendly hostname is unavailable, the UI labels the client `Unnamed Wi-Fi device`. The service does not need read access to NetworkManager's root-only state directory.
 - `UplinkSelector`: every 35 seconds scans and considers only saved profiles with autoconnect enabled. Higher profile priority wins. Equal-priority switching needs a signal improvement of 22 percentage points. It requires two consecutive observations and has a 60-second switch cooldown. Manual mode disables proactive switching.
 - `Handler`: static file serving, session login, same-origin guarded mutations, and JSON API.
+- The explicit `POST /api/nfc/scan` route runs bounded `nfc-scan-device -v` and `nfc-list -v` commands against the fixed SPI device, returns the chip model and at most a present tag's technology/UID, and does not store scan data. The controller service needs supplementary membership in the OS `spi` group to access `/dev/spidev0.0`.
 - `_restart_ap`: applies a brief delayed down/up to `cyberdeck-ap` after an AP setting change; client disconnection is expected.
 
 Profile credentials are owned by NetworkManager. The controller password verifier is read from `/etc/cyberdeck-control/credentials.json`, not from this repository. Runtime state (including auto/manual mode) is stored under `/var/lib/cyberdeck-control/`.
@@ -60,14 +61,15 @@ All routes are same-origin at `http://10.42.0.1:8080`. Login creates an HttpOnly
 
 The static UI is served at `/`, `/ui/index.html`, `/ui/app.js`, and `/ui/styles.css`. Frontend request details are also in `ui/README.md`.
 
-## Planned NFC integration
+## NFC integration
 
-The PN532 is identified as an HW-230 board but is not wired yet. See [`NFC.md`](NFC.md) for its bring-up checklist and Pi 400 header map. Keep tag polling outside the network controller's request path; first establish a stable command-line read against a user-owned tag, then add a bounded status/read service and authenticated UI panel. Do not claim generic card cloning or emulation support: supported behavior depends on the exact board, interface, tag type, and library.
+The PN532 is an HW-230/ITEAD-style board and is verified communicating as `PN532 v1.6` over SPI. See [`NFC.md`](NFC.md) for the pin map and bring-up record. Local code now has a bounded explicit scan route and authenticated UI panel; deployment awaits restoration of the A7000 AP interface. The scan only returns chip model and, when present, a tag's technology/UID. It does not store tag data. Do not claim generic card cloning or emulation support: supported behavior depends on the tag type and library.
 
 ## Security boundaries
 
 - Bind defaults to `10.42.0.1:8080`; do not expose this controller on the uplink or public interfaces.
 - The service runs as the unprivileged `cyberdeck-control` account with systemd resource and filesystem restrictions. The Polkit rule grants only NetworkManager scan, network control, system-profile modification, and protected Wi-Fi sharing actions to that account.
+- The service also receives the existing `spi` group so its fixed read-only NFC endpoint can access the PN532. No tag-write or emulation command is exposed.
 - The web service does not execute user-provided shell commands. Keep subprocess argument lists fixed and avoid logging request bodies, URLs with secrets, or credentials.
 - The UI uses HTTP, so protection depends on the private WPA2 AP and application login. Do not describe this as end-to-end encrypted.
 - The SSH account `z` currently has a no-password full sudo rule for automation. It is a distinct security debt, not a capability that should be copied into this service.

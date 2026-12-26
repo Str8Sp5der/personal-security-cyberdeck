@@ -301,3 +301,10 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - Correct SPI wiring is SCK→Pi pin 23, MI/MISO→21, MO/MOSI→19, NSS/CS→24, GND→6, and 5V→2 or 4. Leave the fifth pin (IRQ/RO) and RST disconnected. The 5V marking is module supply, not a GPIO signal; SPI signals are 3.3 V TTL per the matching module documentation.
 - The board's SPI selector state is SET0=L, SET1=H. The user said the left switch is L and right switch H; verify switch labels against the board legend before powering it.
 - AI use: corrected the project wiring notes after the owner supplied the exact silk-screen labels and checked them against the ITEAD-style module pin legend. No wires have been confirmed connected and no NFC tag has been read.
+
+### Entry 34 — PN532 live SPI detection
+- The user connected the small PN532 header using the corrected SPI map and powered the Pi while the A7000 was temporarily unplugged.
+- Verified over SSH that `/dev/spidev0.0` and `/dev/spidev0.1` are present, SPI is enabled, and the kernel log showed no SPI/PN532 errors. Installed Debian `libnfc-bin` (plus its two small runtime dependencies) and ran `nfc-scan-device -v` using `pn532_spi:/dev/spidev0.0:500000`; libnfc opened the reader and identified `PN532 v1.6` with supported initiator/target modulations. This confirms the board is communicating over SPI. No tag was scanned.
+- Started a local dashboard feature: authenticated explicit scan endpoint and UI panel, with fixed read-only commands and no tag persistence/write/emulation. The controller service unit adds only the existing `spi` supplementary group for device access. The A7000 remains unplugged, so the AP-bound web service cannot be deployed or reviewed in the dashboard until that interface is restored.
+- Skills practiced: matching hardware to SPI device nodes, using libnfc to identify a PN532, and separating reader detection from tag polling.
+- AI use: installed the distro-provided tools, executed a read-only hardware probe over SSH, and began the bounded dashboard integration. No card or tag data was read.

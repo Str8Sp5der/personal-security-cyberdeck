@@ -274,3 +274,19 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - The phone hotspot's gateway did not answer a direct DNS query in its earlier test. That is a target-service behavior; the Pi's phone-hotspot internet path itself reported full connectivity and HTTPS succeeded.
 - Skills practiced: verifying the end-to-end client path from DHCP through DNS and HTTPS while preserving the existing uplink.
 - AI use: performed read-only network requests from the AP-connected PC and recorded the results; no home network was disabled.
+
+### Entry 30 — PN532 work started
+- The user set NFC as the focus for this build session and wants a useful reader feature integrated into the local control center.
+- Added `docs/NFC.md` with an incremental bring-up plan, Pi 400 GPIO physical-pin map, power-off wiring practices, safety boundaries for tag read/write/emulation, and manufacturer references. The exact board model and interface are still unknown; no wiring or capability is claimed as verified.
+- Attempted the documented SSH path to the live Pi, but this workspace received a network permission denial. No Pi-side commands or configuration changes were made.
+- Next action: identify the board from front/back photos or printed model and pin labels; then select the matching mode and wire it with the Pi powered off. After reconnecting live Pi access, inspect GPIO interface state and package availability, then build a command-line read probe before touching the web controller.
+- Skills practiced: reading hardware pin maps, interface selection, power and signal-level checks, and sequencing a hardware bring-up.
+- AI use: reviewed manufacturer references and documented a safe, reviewable plan; no scans or tag data were collected.
+
+### Entry 31 — HW-230 board identified
+- The user provided front/back photos showing a blue PN532 `HW-230` board with two I0/I1 selectors and an 8-pin header labeled VCC, GND, RST, IRQ, MISO, MOSI, SCK, SS.
+- Chose SPI for first bring-up. The documented selector configuration is I0=L, I1=H; the wiring table maps VCC/GND/MOSI/MISO/SCK/SS to Pi physical pins 1/6/19/21/23/24. RST and IRQ are left out for the initial SPI read probe.
+- Read-only SSH check found Raspberry Pi OS 64-bit and SPI disabled (`raspi-config nonint get_spi` returned `1`). No module wires are attached yet. The existing `/dev/i2c-20` and `/dev/i2c-21` devices do not establish that a usable GPIO I2C bus is enabled.
+- Enabled the standard Pi SPI interface with `raspi-config nonint do_spi 0`; readback returned enabled (`get_spi` returned `0`). No reboot has happened yet. Package metadata shows `python3-spidev` installed and `libnfc-bin` available in Debian Trixie; the reader library choice is deferred until the wired hardware probe.
+- Skills practiced: identifying an interface from board silkscreen, translating SPI signals to physical GPIO pins, and checking bus availability over SSH.
+- AI use: inspected the user-provided images, checked the HW-230 supply/interface documentation and Adafruit Pi driver guidance, then recorded the exact intended wiring. No NFC tag was read.

@@ -43,7 +43,7 @@ To work on the live Pi, the runtime must be trusted, attached to CyberdeckLab (o
 2. Verify access to another actual uplink-LAN service if a reachable target is available. Respect that target's own authorization and firewall. Do not add a per-device allowlist; the user wants normal outbound access to reachable uplink devices.
 3. Ask whether same-AP clients should be able to communicate; current rules permit it.
 4. Make password-change/rollback behavior safer and replace temporary shared credentials with distinct strong values when the user is ready.
-5. Continue the hardware tracks: identify PN532 board/interface and owned-tag experiments; later add A7000 strain relief and measure portable power needs.
+5. Continue the hardware tracks: follow [`docs/NFC.md`](NFC.md) to wire and bring up the identified HW-230 PN532, then integrate read-only tag status into the control center; later add A7000 strain relief and measure portable power needs.
 6. Evaluate WPA-Enterprise/captive-portal support only when needed. Do not claim support in the current profile manager.
 
 No tests were run during the last documentation pass. Live checks are recorded in the journal; distinguish those from a formal test suite.

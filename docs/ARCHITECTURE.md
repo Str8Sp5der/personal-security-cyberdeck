@@ -60,6 +60,10 @@ All routes are same-origin at `http://10.42.0.1:8080`. Login creates an HttpOnly
 
 The static UI is served at `/`, `/ui/index.html`, `/ui/app.js`, and `/ui/styles.css`. Frontend request details are also in `ui/README.md`.
 
+## Planned NFC integration
+
+The PN532 is identified as an HW-230 board but is not wired yet. See [`NFC.md`](NFC.md) for its bring-up checklist and Pi 400 header map. Keep tag polling outside the network controller's request path; first establish a stable command-line read against a user-owned tag, then add a bounded status/read service and authenticated UI panel. Do not claim generic card cloning or emulation support: supported behavior depends on the exact board, interface, tag type, and library.
+
 ## Security boundaries
 
 - Bind defaults to `10.42.0.1:8080`; do not expose this controller on the uplink or public interfaces.

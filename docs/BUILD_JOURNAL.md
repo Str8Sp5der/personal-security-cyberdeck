@@ -323,3 +323,11 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - Ran the fixed scan path with the service account's `spi` supplementary group. It identified `PN532 v1.6` and returned no tag. With the Amiibo positioned above the antenna, raw `nfc-list -v` still reported zero targets; the physical read remains unresolved. No UID or tag contents were logged or stored.
 - Skills practiced: comparing browser/API behavior to a direct hardware command, checking tool output formats, and matching supplementary device permissions to the systemd unit.
 - AI use: diagnosed and deployed a narrow parser fix over strict-host-key SSH, then verified reader/tag state without printing tag data.
+
+### Entry 37 — Phone read an emulated NDEF tag
+- Checked the installed `libnfc-bin` utilities and found `nfc-emulate-forum-tag4`, a PN532 target-mode demonstration tool.
+- Ran it for up to 40 seconds with a locally generated Type 4 NDEF message containing only `Cyberdeck NFC test`. The phone selected the NDEF application and file, then read the full test message; libnfc's trace showed the payload returned successfully. No Amiibo, payment card, access credential, or tag UID was used.
+- The emulation utility exited after the phone interaction/RF field ended. Verified `cyberdeck-control` remained active and listening on `10.42.0.1:8080`. Temporary NDEF and diagnostic files were removed.
+- Result: PN532 target emulation and phone-to-PN532 RF coupling work. The earlier Amiibo read issue is not a general antenna or reader failure; its exact tag/placement compatibility remains open. The dashboard still exposes reader/tag scanning only.
+- Skills practiced: NFC Forum Type 4 emulation, observing ISO-DEP/APDU exchanges, and separating reader mode from target mode.
+- AI use: generated a harmless NDEF test record, ran the installed demo over verified SSH, and recorded the APDU result without handling real credential data.

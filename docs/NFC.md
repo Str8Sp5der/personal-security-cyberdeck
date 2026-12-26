@@ -8,11 +8,11 @@ Writing should be a later, deliberate action limited to blank/rewriteable tags o
 
 ## Identified board and first interface
 
-The photos show a blue `HW-230` board, PN532 chip, two `I0`/`I1` interface switches, and a labeled 8-pin header. This board supports I2C, SPI, and HSU/UART. Start with SPI: the Adafruit Raspberry Pi guide recommends SPI, and the pins needed for it are labeled on the module. Set `I0 = L` and `I1 = H` (the SPI combination used by HW-230 style boards). Follow the tiny `L`/`H` silkscreen by each switch; do not infer switch direction from how the board is rotated in a photo.
+The photos and owner's pin reading identify the blue HW-230/ITEAD-style PN532 board. The small connector's labels, top to bottom when held in the orientation the owner described, are `SCK`, `MI`, `MO/SDA/TX`, `NSS/SCL/RX`, `IRQ` (the fifth marking was read as `RO`), `RST`, `GND`, and `5V`. The larger two-row GPIO connector is not used in the jumper-wire setup.
 
-The HW-230 product information gives a 3.3–5.5 V supply range and 3.3 V operating voltage. For this direct Pi connection, use the Pi's 3.3 V pin for module VCC, so the PN532 logic and Pi GPIO use the same 3.3 V level. Do not connect the module to a Pi 5 V pin for this setup.
+Use SPI. On the two selector switches, the SPI setting is `SET0=L`, `SET1=H`; use the printed labels on the module to identify which switch is which. The owner has set the left switch to L and right switch to H, matching the SPI position in the board's printed legend.
 
-The board's 8-pin labeled header has male pins, so female-to-female jumpers should fit the Pi's male GPIO header and this module header. The pin labels visible on the back include `VCC`, `GND`, `RST`, `IRQ`, `MISO`, `MOSI`, `SCK`, and `SS`.
+The module pin is explicitly labeled `5V`; connect it to the Pi's 5 V rail, not its 3V3 pin. The ITEAD-style module documentation identifies SPI signals as 3.3 V TTL, compatible with the Pi's 3.3 V GPIO. The row has male pins, so female-to-female jumpers fit. Do not use both the larger connector and the small breakout row at once.
 
 Power the Pi down and disconnect its power before attaching or moving wires. Check each wire against pin numbers, not just board orientation. Connect ground first and check all connections before powering back up. Do not connect both interfaces at once.
 
@@ -31,21 +31,23 @@ These are Raspberry Pi 40-pin header pins. The PN532 board's own printed labels 
 | SPI SCK | 23 | GPIO 11 / SCLK0 |
 | SPI CE0 / CS | 24 | GPIO 8 / CE0 |
 
-For this board's SPI setup, connect the module's `SS` to Pi physical pin 24 / GPIO 8 (CE0). Leave `RST` and `IRQ` unconnected for the initial Adafruit SPI probe; they are optional in this driver's SPI constructor. Do not use the separate row/header for I2C or UART at the same time.
+For this board's SPI setup, use the following pin labels from the small connector. `MI` means MISO; `MO` means MOSI; `NSS` is chip select (CE0) while in SPI mode. Leave IRQ and RST unconnected for the first probe.
 
-| HW-230 label | Pi 400 physical pin | Pi signal |
+| PN532 small-row label | Pi 400 physical pin | Pi signal |
 | --- | ---: | --- |
-| VCC | 1 | 3V3 |
-| GND | 6 | Ground |
-| MOSI | 19 | GPIO 10 / MOSI0 |
-| MISO | 21 | GPIO 9 / MISO0 |
-| SCK | 23 | GPIO 11 / SCLK0 |
-| SS | 24 | GPIO 8 / CE0 |
+| `SCK` | 23 | GPIO 11 / SCLK0 |
+| `MI` | 21 | GPIO 9 / MISO0 |
+| `MO/SDA/TX` | 19 | GPIO 10 / MOSI0 |
+| `NSS/SCL/RX` | 24 | GPIO 8 / CE0 |
+| `IRQ` (reported as `RO`) | Leave open | — |
+| `RST` | Leave open | — |
+| `GND` | 6 | Ground |
+| `5V` | 2 or 4 | 5 V |
 
 ## Software plan
 
-1. Power off the Pi, set `I0=L`, `I1=H`, and attach the six SPI wires from the table above.
-2. Enable the Pi's SPI interface. The live Pi inspection found SPI disabled; no config has been changed yet.
+1. Power off the Pi, set `SET0=L`, `SET1=H`, and attach the six SPI wires from the table above.
+2. Reboot the Pi so the already-enabled SPI interface becomes available.
 3. Check whether the Pi OS offers a supported driver/library package. Prefer distro-managed packages where available; avoid installing arbitrary `sudo pip` packages into the system Python.
 4. Make a small command-line detection/read probe and verify it with a known, user-owned NFC tag. Keep secrets and full tag contents out of logs.
 5. Add a bounded, read-only NFC service/status layer and an authenticated dashboard panel. The UI should show disconnected/ready/tag-present states and a short-lived result; it should not expose a generic shell or raw arbitrary hardware commands.
@@ -53,10 +55,10 @@ For this board's SPI setup, connect the module's `SS` to Pi physical pin 24 / GP
 
 ## References
 
-- [HW-230 board specifications](https://www.szhwmake.com/prod_view.aspx?FId=t3%3A74%3A3&Id=170&TypeId=74) — manufacturer listing identifies the supply range, 3.3 V operating voltage, and current.
+- [ITEAD-style PN532 module pin and selector legend](https://www.optimusdigital.ro/index.php?controller=attachment&id_attachment=561#page=2) — pin names and SPI selector combination matching the layout described by the owner.
 - [Adafruit PN532 Python/CircuitPython guide](https://learn.adafruit.com/adafruit-pn532-rfid-nfc/python-circuitpython) — interface-specific setup and Raspberry Pi guidance.
 - [Adafruit PN532 library API](https://docs.circuitpython.org/projects/pn532/en/latest/api.html) — SPI driver interface and optional reset pin.
 
 ## Current status
 
-The owner photos identify this as the HW-230 board. A read-only SSH check found the Pi running Debian-based Raspberry Pi OS 64-bit and found SPI disabled. SPI has now been enabled with Raspberry Pi's `raspi-config` setting; the Pi has not yet rebooted, so `/dev/spidev0.0` is not available until after restart. `python3-spidev` is already installed and Debian's `libnfc-bin` is available; the first driver path will be selected after the physical link is in place. No PN532 wires have been attached yet.
+The owner photos and pin reading identify the board's small header and labels. A read-only SSH check found the Pi running Debian-based Raspberry Pi OS 64-bit and found SPI disabled. SPI has now been enabled with Raspberry Pi's `raspi-config` setting; the Pi has not yet rebooted, so `/dev/spidev0.0` is not available until after restart. `python3-spidev` is already installed and Debian's `libnfc-bin` is available; the first driver path will be selected after the physical link is in place. No PN532 wires have been attached yet.

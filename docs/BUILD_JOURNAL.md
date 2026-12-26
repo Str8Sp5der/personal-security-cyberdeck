@@ -284,8 +284,8 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - AI use: reviewed manufacturer references and documented a safe, reviewable plan; no scans or tag data were collected.
 
 ### Entry 31 — HW-230 board identified
-- The user provided front/back photos showing a blue PN532 `HW-230` board with two I0/I1 selectors and an 8-pin header labeled VCC, GND, RST, IRQ, MISO, MOSI, SCK, SS.
-- Chose SPI for first bring-up. The documented selector configuration is I0=L, I1=H; the wiring table maps VCC/GND/MOSI/MISO/SCK/SS to Pi physical pins 1/6/19/21/23/24. RST and IRQ are left out for the initial SPI read probe.
+- The user provided front/back photos showing a blue PN532 `HW-230` board with two mode switches and a small labeled 8-pin connector.
+- The initial photo-based label interpretation and VCC wiring in this entry were wrong; see Entry 33 for the owner's exact pin labels and corrected map. Do not use the earlier mapping.
 - Read-only SSH check found Raspberry Pi OS 64-bit and SPI disabled (`raspi-config nonint get_spi` returned `1`). No module wires are attached yet. The existing `/dev/i2c-20` and `/dev/i2c-21` devices do not establish that a usable GPIO I2C bus is enabled.
 - Enabled the standard Pi SPI interface with `raspi-config nonint do_spi 0`; readback returned enabled (`get_spi` returned `0`). No reboot has happened yet. Package metadata shows `python3-spidev` installed and `libnfc-bin` available in Debian Trixie; the reader library choice is deferred until the wired hardware probe.
 - Skills practiced: identifying an interface from board silkscreen, translating SPI signals to physical GPIO pins, and checking bus availability over SSH.
@@ -295,3 +295,9 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - The user suggested a future mode where CyberdeckLab could provide VPN access into their home LAN. The current AP is a routed/NAT network and is not a VPN endpoint; this idea needs a separate design pass after the NFC bring-up.
 - No VPN profile, tunnel, or routing change was made.
 - AI use: recorded the idea and its distinction from the current AP/NAT behavior so it remains available for a later architecture decision.
+
+### Entry 33 — PN532 connector labels corrected
+- The user read the small module connector top to bottom as `SCK`, `MI`, `MO/SDA/TX`, `NSS/SCL/RX`, `RO` (likely the printed IRQ marking), `RST`, `GND`, and `5V`. This is the ITEAD-style pin layout; the larger two-row connector is separate and remains unused for the jumper-wire setup.
+- Correct SPI wiring is SCK→Pi pin 23, MI/MISO→21, MO/MOSI→19, NSS/CS→24, GND→6, and 5V→2 or 4. Leave the fifth pin (IRQ/RO) and RST disconnected. The 5V marking is module supply, not a GPIO signal; SPI signals are 3.3 V TTL per the matching module documentation.
+- The board's SPI selector state is SET0=L, SET1=H. The user said the left switch is L and right switch H; verify switch labels against the board legend before powering it.
+- AI use: corrected the project wiring notes after the owner supplied the exact silk-screen labels and checked them against the ITEAD-style module pin legend. No wires have been confirmed connected and no NFC tag has been read.

@@ -98,7 +98,13 @@ def nfc_scan() -> dict:
         except subprocess.TimeoutExpired as exc:
             raise ApiError(504, "The NFC scan timed out. Try again with one tag close to the reader.") from exc
         scan_text = f"{scan.stdout}\n{scan.stderr}"
-        if re.search(r"\b(?:0 target(?:s)? found|no target found)\b", scan_text, re.IGNORECASE):
+        target_counts = re.findall(
+            r"^\s*(\d+)\s+.*?passive target\(s\) found\b",
+            scan_text,
+            re.IGNORECASE | re.MULTILINE,
+        )
+        no_targets = re.search(r"\b(?:0 target(?:s)? found|no target found)\b", scan_text, re.IGNORECASE)
+        if scan.returncode == 0 and (no_targets or (target_counts and all(count == "0" for count in target_counts))):
             return {"reader": {"connected": True, "chip": chip_match.group(1)}, "tag": None}
         uid_match = re.search(
             r"UID(?:\s*\([^)]*\))?:\s*((?:[0-9a-fA-F]{2}[ :.-]*){4,10})",

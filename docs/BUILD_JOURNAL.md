@@ -316,3 +316,10 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - On the user's later A7000 reconnect, a fresh strict-host-key SSH check again showed `cyberdeck-ap` on `wlan1`, the home uplink on `wlan0`, and the control service active/listening on `10.42.0.1:8080` with supplementary group `spi`.
 - Skills practiced: staged deployment with a rollback copy, service group permissions, and checking static assets/auth guards after restart.
 - AI use: deployed the reviewed endpoint/UI and verified service state and protected routing over SSH. No tag was read.
+
+### Entry 36 — NFC no-tag response fixed; Amiibo still not detected
+- The user reported that the website could see the reader but did not read their Kirby Amiibo. A direct read-only `nfc-list -v` scan showed libnfc 1.8.0's exact zero-target format (`0 ISO14443A passive target(s) found.`). The API's previous parser did not recognize that output and returned a generic scan error.
+- Updated `server.py` to recognize zero-target counts across libnfc technology lines, while only treating a successful command with all-zero counts as a normal no-tag result. Backed up the live file to `/var/backups/cyberdeck-control-server-pre-amiibo-parser`, deployed the fix, compiled it with the Pi's Python, and restarted the service successfully.
+- Ran the fixed scan path with the service account's `spi` supplementary group. It identified `PN532 v1.6` and returned no tag. With the Amiibo positioned above the antenna, raw `nfc-list -v` still reported zero targets; the physical read remains unresolved. No UID or tag contents were logged or stored.
+- Skills practiced: comparing browser/API behavior to a direct hardware command, checking tool output formats, and matching supplementary device permissions to the systemd unit.
+- AI use: diagnosed and deployed a narrow parser fix over strict-host-key SSH, then verified reader/tag state without printing tag data.

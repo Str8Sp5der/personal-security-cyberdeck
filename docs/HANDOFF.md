@@ -45,5 +45,6 @@ To work on the live Pi, the runtime must be trusted, attached to CyberdeckLab (o
 4. Make password-change/rollback behavior safer and replace temporary shared credentials with distinct strong values when the user is ready.
 5. Continue the hardware tracks: follow [`docs/NFC.md`](NFC.md) to wire and bring up the identified HW-230 PN532, then integrate read-only tag status into the control center; later add A7000 strain relief and measure portable power needs.
 6. Evaluate WPA-Enterprise/captive-portal support only when needed. Do not claim support in the current profile manager.
+7. After NFC work, decide whether the user wants a separate VPN endpoint into their home LAN; current AP sharing is routed/NAT and does not create a VPN.
 
 No tests were run during the last documentation pass. Live checks are recorded in the journal; distinguish those from a formal test suite.

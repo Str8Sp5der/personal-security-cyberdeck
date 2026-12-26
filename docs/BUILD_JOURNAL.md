@@ -290,3 +290,8 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - Enabled the standard Pi SPI interface with `raspi-config nonint do_spi 0`; readback returned enabled (`get_spi` returned `0`). No reboot has happened yet. Package metadata shows `python3-spidev` installed and `libnfc-bin` available in Debian Trixie; the reader library choice is deferred until the wired hardware probe.
 - Skills practiced: identifying an interface from board silkscreen, translating SPI signals to physical GPIO pins, and checking bus availability over SSH.
 - AI use: inspected the user-provided images, checked the HW-230 supply/interface documentation and Adafruit Pi driver guidance, then recorded the exact intended wiring. No NFC tag was read.
+
+### Entry 32 — Remote home-network VPN idea captured
+- The user suggested a future mode where CyberdeckLab could provide VPN access into their home LAN. The current AP is a routed/NAT network and is not a VPN endpoint; this idea needs a separate design pass after the NFC bring-up.
+- No VPN profile, tunnel, or routing change was made.
+- AI use: recorded the idea and its distinction from the current AP/NAT behavior so it remains available for a later architecture decision.

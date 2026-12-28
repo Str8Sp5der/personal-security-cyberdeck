@@ -56,6 +56,7 @@ Build a custom, portable security lab around the Raspberry Pi 400. It should pro
 | I-06 | A7000 USB fit and portable power | Deferred | Add strain relief in the enclosure; measure real load before selecting a battery. |
 | I-07 | noVNC "Unsupported security types (types: 262)" | Resolved | wayvnc TLS creds made neatvnc offer VeNCrypt(19) with only subtype 262 (X509Plain), which noVNC v1.6.0 doesn't implement. Fix: drop `certificate_file`/`private_key_file`, add `relax_encryption=true` → types `[129,5,30]` → ARD(30) + password. Browser connect verified end-to-end (entry 49). |
 | I-08 | NFC write path untested against a real tag | Open | Needs an owned plain NTAG21x (or the Kirby Amiibo) on the antenna; route needs no UID prefix. See entry 48 and `docs/NFC.md`. |
+| I-09 | eth0 wired client access — physical plug-in acceptance test pending | Open | Bridge (br0 = eth0 + wlan1/AP, shared DHCP+NAT) verified via netns/veth simulation and a full reboot test, but no physical cable was available. Human must plug a cable into Pi eth0 and confirm: 10.42.0.x lease, `http://10.42.0.1:8080/` reachable, internet works, unplug/replug recycles cleanly, two clients coexist. See entry 51. |
 ## LinkedIn story notes
 - **Working theme:** Building a personal security lab from hardware already on hand, learning by testing, and documenting the process.
 - Capture real milestones, failures, fixes, and lessons as they happen. Avoid claiming a feature works until it has been tested.
@@ -481,3 +482,55 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 
 **Skills practiced**
 - Origin forwarder design and debugging (two bugs: recv race, Origin injection); noVNC credential mechanics research (click listener vs form submit, v1.5.0 vs v1.6.0 layout); root-cause analysis of the insecure-context crypto failure (tracing the call chain from the console error through LegacyCrypto → AESECBCipher → crypto.subtle); sub-agent dispatch for parallel research and documentation.
+
+### Entry 51 — Wired ethernet client access: eth0 bridged into the AP segment (10.42.0.0/24)
+**Date:** Mon Dec 28 2026
+
+**Goal**
+Any device plugged into the Pi 400's eth0 port (laptop, phone-with-adapter, second Pi) should behave like a USB-Ethernet-dongled client: join the CyberDeckLab Wi-Fi AP's L2 segment, get a DHCP lease from the Pi, and reach the internet through the wlan0 uplink — no router, no extra hardware. Must survive unplug/replug, multiple clients, and reboots.
+
+**Design decision — Option A (bridge) over Option B (routed)**
+Option B (routed eth0 with its own subnet + dnsmasq + forwarding) would work but splits the network into two segments and needs a second DHCP scope. Option A puts eth0 directly on the AP's L2 segment as a bridge port, so wired and wireless clients share 10.42.0.0/24, one DHCP server (the existing dnsmasq), and one NAT rule. Chosen A; B documented as fallback only.
+
+**The winning NM pattern (two dead ends first)**
+- First attempt: a separate `br0-port-wlan1` wifi-slave profile for the AP. NM rejected it with the misleading error `No suitable device found for this connection (device eth0 not available because profile is not compatible with device (mismatching interface name))`. Root cause: NM 1.52 does not accept a wifi-slave profile bound to a specific iface while the AP profile itself still owns wlan1 with its own IP config.
+- Fix that worked: convert `cyberdeck-ap` itself into the bridge slave (`connection.master=br0`, `connection.port-type=bridge`, keep the PSK) and let `br0` own the L3. NM attaches wlan1 as a port during AP activation (`journal: device (br0): attached bridge port wlan1`).
+- Consequence: the shared-mode DHCP/NAT had to move from the AP to the bridge. `cyberdeck-ap` set to `ipv4.method=disabled`; `br0` set to `ipv4.method=shared`. NM then spawned dnsmasq scoped to br0 (`--dhcp-range=10.42.0.10,10.42.0.254,3600`, leasefile `dnsmasq-br0.leases`, `--listen-address=10.42.0.1`) and created nft table `ip nm-shared-br0` with `nat_postrouting` (masquerade for `10.42.0.0/24` leaving the segment) and a br0-scoped `filter_forward` chain.
+
+**Final profile set (all persisted in /etc/NetworkManager/system-connections/)**
+- `br0` (2e788844-0be8-42d1-ac8f-8df78ac9b46a): type bridge, `ipv4.method=shared`, stp=false.
+- `br0-port-eth0` (844dd46a-8e07-48ed-adb4-30aba7503f3c): type ethernet, `interface-name=eth0`, `controller=br0`, `port-type=bridge`, `autoconnect=yes`, `autoconnect-retries=-1`.
+- `cyberdeck-ap` (f5c41089-e2e7-47c7-a81c-89d2d9741067): type wifi AP mode, ssid CyberdeckLab, PSK preserved, `controller=br0`, `port-type=bridge`, `autoconnect-priority=100`, ipv4 disabled.
+- `uplink-fe23a679` (wlan0, SARI FAMILY): untouched.
+- Old `netplan-eth0` profile (75a1216a-...) disabled, not deleted: `autoconnect=false` + interface renamed to a non-existent one so it can never grab eth0. Its netplan YAML (`/etc/netplan/90-NM-75a1216a-...yaml`) was then pinned with `match: {name: "eth0"}` + passthrough `connection.autoconnect: "false"`, so even if netplan regenerates the volatile `/run` profile at boot it stays inert. Verified: `netplan generate` then re-check showed `interface-name=eth0, autoconnect=false`.
+
+**Backups and reversibility**
+Pre-change snapshot in `/var/backups/ethernet-20261228-162125/` on the Pi: nmconnection files (incl. the original shared-mode `cyberdeck-ap.nmconnection`), connections.txt, devices.txt, ip-addr.txt, netplan yamls. Rollback = restore those files + `nmcli connection reload` (revert is documented but untested live). Note: the pre-change nft ruleset snapshot captured 0 bytes (taken after the first change), so the nft rollback reference is the backed-up profile set rather than a raw ruleset dump.
+
+**Verification (no physical client available; simulated where needed)**
+- Bridge live: br0 UP 10.42.0.1/24; wlan1 attached as port (state up); eth0 as port (down = no cable, carrier gate only).
+- Simulated wired client (netns + veth, veth as an extra br0 port — same L2 path eth0 will use): `busybox udhcpc` got lease 10.42.0.93 from 10.42.0.1; with a static 10.42.0.150/24 + default route: ping 10.42.0.1 OK (0.3 ms), ping 1.1.1.1 OK (~21 ms), `wget http://example.com` OK, `wget http://10.42.0.1:8080/` (control center) OK. DHCP replies arrive on any br0 port, including non-AP ports.
+- Note on udhcpc in netns: it obtains the lease but its bound default script doesn't apply the address inside the namespace (busybox udhcpc `-s` script path not present); address application was proven with static config instead. Real clients run their own DHCP client, so this is a test-harness artifact, not a Pi issue.
+- Services intact after all changes: dnsmasq on 10.42.0.1:53, control center python3 on 10.42.0.1:8080, wayvnc on 127.0.0.1:5900, wlan0 uplink 192.168.1.159, internet OK.
+- Full reboot test: Pi rebooted (SSH back up in ~20 s). Post-boot: br0 auto-activated with 10.42.0.1/24, dnsmasq respawned on br0, nft `ip nm-shared-br0` recreated, cyberdeck-ap re-attached wlan1 as port, control center + wayvnc listening, uplink reconnected, internet OK. eth0 shows `unavailable` — this is NM's carrier gate (no cable plugged), not a failure: D-Bus shows `Managed=true`, `Autoconnect=true`, profile `br0-port-eth0` matched with retries=-1, and `nmcli device connect eth0` fails only with "device has no carrier". On cable insert NM autoconnects and enslaves eth0 to br0.
+- eth0 carrier is physical (bcmgenet); `ip link set eth0 up` does not fake it (NO-CARRIER flag persists), so plug-in behavior is confirmed by configuration + NM state machine, and the final human acceptance test closes the loop.
+
+**Human acceptance test (the one remaining physical step)**
+Plug an ethernet cable from the Pi's eth0 into a laptop/phone/second Pi:
+1. The client should get a 10.42.0.x lease within ~10 s (`ipconfig`/`ifconfig` shows 10.42.0.x, gateway 10.42.0.1).
+2. `ping 10.42.0.1` should work; browse `http://10.42.0.1:8080/` → control center loads.
+3. Internet should work (ping 1.1.1.1 / browse any site).
+4. Unplug and replug: client should re-lease or keep its lease; `nmcli device status` on the Pi shows eth0 cycling unavailable→connected (br0-port-eth0) with no other profile touching it.
+5. Two clients at once (eth0 + a Wi-Fi client) should both hold 10.42.0.x leases simultaneously.
+
+**Known limits / future work**
+- eth0 has no VLAN/STP hardening; single-port bridge, stp off — fine for a lab, revisit if a switch is ever added.
+- No link-local fallback: a client that fails DHCP gets nothing (same as the Wi-Fi AP today).
+- `dnsmasq-wlan1.leases` (old AP-scoped leasefile) is orphaned from the pre-bridge era and can be deleted at leisure.
+- Issue tracker: add I-09 "eth0 client access — physical plug-in acceptance test pending" until the human confirms step 1–5 above.
+
+**Skills practiced**
+- NetworkManager bridge topology design (bridge + wifi-AP-as-slave pattern after the wifi-slave-profile dead end); NM `ipv4.method=shared` internals (dnsmasq spawn, nft shared table); netplan↔NM profile interplay and the volatile `/run` profile regeneration path; netns+veth client simulation on a device with no dhclient (busybox udhcpc); reading NM D-Bus state (`Managed`/`Autoconnect`/carrier gate) to distinguish "broken" from "waiting for cable"; PowerShell/SSH quoting workaround (scp-a-script pattern) for reliable remote bash.
+
+**AI contribution**
+- Agent (this session) implemented the bridge end-to-end over SSH: profile authoring, AP→slave conversion, PSK restore after the conversion stripped it, old-profile disabling, netplan YAML pinning; ran netns DHCP/forwarding simulations; executed and verified the reboot persistence test; wrote this entry. Human supplied goal, constraints (don't break AP/uplink/control center/wayvnc, backups first, reversibility), and will run the physical acceptance test.

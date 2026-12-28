@@ -191,6 +191,20 @@
           <p class="section-note">Place a tag you own near the PN532 antenna, then scan. This reads the tag type and UID only; it does not write to the tag.</p>
           <div id="nfc-result" class="nfc-result" role="status" aria-live="polite">Reader has not been checked.</div>
         </section>
+
+        <section class="panel desktop-panel">
+          <div class="section-heading add-heading">
+            <div>
+              <p class="eyebrow">LOCAL SCREEN</p>
+              <h2>Pi Desktop</h2>
+            </div>
+            <span id="desktop-state" class="state-pill pending">Checking…</span>
+          </div>
+          <p class="section-note">The Pi's real screen, streamed into this page. The desktop opens in a new tab and asks for the VNC password.</p>
+          <div class="desktop-actions">
+            <a id="desktop-open" class="primary-button desktop-open" href="desktop/" target="_blank" rel="noopener" aria-disabled="true">Open the desktop</a>
+          </div>
+        </section>
       </main>
 
       <footer><span>CYBERDECK / LOCAL ONLY</span><span id="last-updated">Waiting for status</span></footer>

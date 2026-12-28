@@ -102,6 +102,9 @@ function renderStatus(data) {
   modeSelect.value = data?.mode === "manual" ? "manual" : "auto";
   document.querySelector("#mode-label").textContent = modeSelect.value === "auto" ? "Automatic" : "Manual";
   renderClients(clients);
+  const desktopOkay = data?.desktop?.available === true;
+  setPill(document.querySelector("#desktop-state"), desktopOkay ? "Ready" : "Offline", desktopOkay ? "good" : "bad");
+  document.querySelector("#desktop-open").setAttribute("aria-disabled", desktopOkay ? "false" : "true");
   document.querySelector("#last-updated").textContent = `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
 }
 

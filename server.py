@@ -859,6 +859,12 @@ def desktop_start() -> bool:
     _desktop_warm()
     ready = _desktop_listening()
     LOG.info("on-demand wayvnc start ready=%s", ready)
+    # Arm the idle watchdog on the start attempt itself (not just on the
+    # first stream frame): if the user never connects, wayvnc must still
+    # stop after the idle grace. desktop_touch() is lock-free at entry, so
+    # no deadlock with the tick, and a live stream's ref cancels/re-arms
+    # the timer as usual.
+    desktop_touch()
     return ready
 
 
@@ -872,15 +878,25 @@ def _desktop_stop() -> None:
 
 
 def _desktop_watchdog_tick() -> None:
-    """Run on the watchdog timer: stop wayvnc when idle past the grace."""
+    """Run on the watchdog timer: stop wayvnc when idle past the grace.
+
+    Self-rearming: a tick that returns early (a live stream, or the idle
+    grace not yet elapsed) schedules the next tick so the watchdog stays
+    armed until a stop actually happens. threading.Timer is single-shot,
+    so the old single-tick version died the moment its one fire landed
+    during the grace window and wayvnc ran forever.
+    """
     global desktop_watchdog
     with desktop_lock:
         desktop_watchdog = None
-        if desktop_refs > 0:
+        if desktop_refs == 0 and time.monotonic() - desktop_last_use >= DESKTOP_IDLE_SECONDS:
+            _desktop_stop()
             return
-        if time.monotonic() - desktop_last_use < DESKTOP_IDLE_SECONDS:
-            return
-        _desktop_stop()
+        # Not stoppable yet: keep watching. A stream frame or ref change
+        # re-arms (or cancels) this timer through desktop_touch/desktop_ref.
+        desktop_watchdog = threading.Timer(DESKTOP_IDLE_SECONDS, _desktop_watchdog_tick)
+        desktop_watchdog.daemon = True
+        desktop_watchdog.start()
 
 
 def desktop_touch() -> None:

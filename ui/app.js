@@ -111,6 +111,10 @@ function renderStatus(data) {
   document.querySelector("#bar-up-led").className = `led ${uplink.connected ? (internetOkay ? "good" : "pending") : "bad"}`;
 
   renderClients(clients);
+  const desktopOkay = data?.desktop?.available === true;
+  const desktopButton = document.querySelector("#open-desktop-button");
+  desktopButton.setAttribute("aria-disabled", desktopOkay ? "false" : "true");
+  desktopButton.title = desktopOkay ? "Open the Pi desktop in a new tab" : "Desktop unavailable";
   document.querySelector("#last-updated").textContent = `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
 }
 
@@ -489,8 +493,11 @@ document.querySelector("#refresh-button").addEventListener("click", refresh);
 document.querySelector("#scan-button").addEventListener("click", scanNearbyNetworks);
 nfcScanButton.addEventListener("click", scanNfcTag);
 scanSearch.addEventListener("input", renderScanResults);
-document.querySelector("#open-desktop-button").addEventListener("click", () => {
-  showNotice("Remote desktop is not wired yet. The next agent will connect this button to the Pi desktop view.", "pending");
+document.querySelector("#open-desktop-button").addEventListener("click", (event) => {
+  if (event.currentTarget.getAttribute("aria-disabled") === "true") {
+    event.preventDefault();
+    showNotice("The Pi desktop is not available right now.", "pending");
+  }
 });
 
 async function bootstrap() {

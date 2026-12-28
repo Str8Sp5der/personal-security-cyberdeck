@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import dbus
 import hashlib
 import hmac
@@ -11,6 +12,7 @@ import logging
 import os
 import re
 import secrets
+import socket
 import subprocess
 import threading
 import time
@@ -28,6 +30,10 @@ LOG = logging.getLogger("cyberdeck-control")
 CONFIG_FILE = Path(os.environ.get("CYBERDECK_CONFIG", "/etc/cyberdeck-control/credentials.json"))
 STATE_FILE = Path(os.environ.get("CYBERDECK_STATE", "/var/lib/cyberdeck-control/state.json"))
 UI_DIR = Path(os.environ.get("CYBERDECK_UI", "/opt/cyberdeck-control/ui"))
+DESKTOP_DIR = Path(os.environ.get("CYBERDECK_DESKTOP", "/opt/cyberdeck-control/desktop"))
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+WS_MAX_FRAME = 1 << 20  # RFB framebuffer frames can exceed the API body cap.
+WS_PROXY_IDLE_SECONDS = 300.0  # Close a proxied VNC stream with no traffic.
 BIND = os.environ.get("CYBERDECK_BIND", "10.42.0.1")
 PORT = int(os.environ.get("CYBERDECK_PORT", "8080"))
 SESSION_SECONDS = 12 * 60 * 60
@@ -39,6 +45,8 @@ COOKIE_NAME = "cyberdeck_session"
 
 sessions: dict[str, float] = {}
 login_failures: dict[str, tuple[int, float]] = {}
+ws_sockets: set = set()
+ws_sockets_lock = threading.Lock()
 state_lock = threading.RLock()
 nm_lock = threading.RLock()
 nfc_lock = threading.Lock()
@@ -116,6 +124,126 @@ def nfc_scan() -> dict:
         technology = "ISO/IEC 14443A" if "14443A" in scan_text else "NFC tag"
         return {"reader": {"connected": True, "chip": chip_match.group(1)},
                 "tag": {"technology": technology, "uid": uid}}
+
+
+def nm_objects():
+    bus = dbus.SystemBus()
+    root = bus.get_object("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager")
+    nm = dbus.Interface(root, "org.freedesktop.NetworkManager")
+    settings_obj = bus.get_object("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager/Settings")
+    settings = dbus.Interface(settings_obj, "org.freedesktop.NetworkManager.Settings")
+    return bus, nm, settings
+
+
+# --- Remote desktop (wayvnc reverse proxy) ---------------------------------
+# The VNC server itself is wayvnc (native WebSocket mode, -w) running as the
+# session owner on 127.0.0.1:5900. This service proxies the noVNC client page,
+# its static assets, and the raw WebSocket stream through the control port so
+# the whole desktop experience stays on one origin behind the same login.
+
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+WS_MAX_FRAME = 1 << 20  # RFB framebuffer frames can exceed the API body cap.
+WS_PROXY_TIMEOUT = 300.0  # Idle timeout for a proxied VNC stream in seconds.
+
+
+def _desktop_stream() -> tuple[str, int]:
+    """Return (host, port) of the local wayvnc WebSocket listener."""
+    host = os.environ.get("CYBERDECK_DESKTOP_HOST", "127.0.0.1")
+    port = int(os.environ.get("CYBERDECK_DESKTOP_PORT", "5900"))
+    return host, port
+
+
+def _ws_accept(key: str) -> str:
+    return base64.b64encode(hashlib.sha1((key + WS_GUID).encode("utf-8")).digest()).decode("ascii")
+
+
+def _ws_frame(payload: bytes, opcode: int = 0x2, fin: bool = True) -> bytes:
+    """Build one unmasked WebSocket frame (server-to-client direction)."""
+    header = bytearray([(0x80 if fin else 0) | opcode])
+    length = len(payload)
+    if length < 126:
+        header.append(length)
+    elif length < (1 << 16):
+        header.append(126)
+        header += length.to_bytes(2, "big")
+    else:
+        header.append(127)
+        header += length.to_bytes(8, "big")
+    return bytes(header) + payload
+
+
+def _read_exact(sock, size: int) -> bytes:
+    chunks = []
+    remaining = size
+    while remaining > 0:
+        chunk = sock.recv(remaining)
+        if not chunk:
+            raise ApiError(502, "The desktop stream closed while reading.")
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+def _vnc_pump_downstream(websocket, upstream) -> None:
+    """Forward wayvnc's RFB bytes back to the browser as WebSocket frames."""
+    try:
+        while True:
+            data = upstream.recv(65536)
+            if not data:
+                break
+            websocket.sendall(_ws_frame(data, opcode=0x2))
+    except OSError:
+        pass
+
+
+def _vnc_stream(websocket) -> None:
+    """Bridge one WebSocket: read client frames, echo server frames back."""
+    host, port = _desktop_stream()
+    try:
+        upstream = socket.create_connection((host, port), timeout=5.0)
+    except OSError:
+        raise ApiError(502, "The Pi desktop stream is not running.")
+    upstream.settimeout(WS_PROXY_TIMEOUT)
+    websocket.settimeout(WS_PROXY_TIMEOUT)
+    reader = threading.Thread(target=_vnc_pump_downstream, args=(websocket, upstream), daemon=True)
+    reader.start()
+    try:
+        while True:
+            head = _read_exact(websocket, 2)
+            first, second = head[0], head[1]
+            opcode = first & 0x0F
+            masked = bool(second & 0x80)
+            length = second & 0x7F
+            if length == 126:
+                length = int.from_bytes(_read_exact(websocket, 2), "big")
+            elif length == 127:
+                length = int.from_bytes(_read_exact(websocket, 8), "big")
+            if length > WS_MAX_FRAME:
+                raise ApiError(413, "The desktop frame was too large.")
+            mask = _read_exact(websocket, 4) if masked else b""
+            payload = _read_exact(websocket, length) if length else b""
+            if masked:
+                payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+            if opcode == 0x8:  # close
+                try:
+                    upstream.sendall(_ws_frame(payload, opcode=0x8))
+                except OSError:
+                    pass
+                break
+            if opcode == 0x9:  # ping -> pong
+                websocket.sendall(_ws_frame(payload, opcode=0xA))
+                continue
+            if opcode == 0xA:  # pong
+                continue
+            if opcode in (0x0, 0x1, 0x2) and payload:
+                upstream.sendall(payload)
+    except (OSError, ApiError):
+        pass
+    finally:
+        try:
+            upstream.close()
+        except OSError:
+            pass
 
 
 def nm_objects():
@@ -408,6 +536,16 @@ def _set_mode(mode: str) -> None:
     temp.replace(STATE_FILE)
 
 
+def _desktop_available() -> bool:
+    """Cheap liveness check for the local wayvnc stream (loopback only)."""
+    host, port = _desktop_stream()
+    try:
+        with socket.create_connection((host, port), timeout=0.4):
+            return True
+    except OSError:
+        return False
+
+
 def status_payload() -> dict:
     connected, ssid, signal = _iw_link(WLAN_UPLINK)
     try:
@@ -420,6 +558,7 @@ def status_payload() -> dict:
         "ap": {"ssid": ap_ssid, "ip": ap_ip, "clients": _ap_clients()},
         "uplink": {"connected": connected, "ssid": ssid, "signal": signal, "internet": _internet_status()},
         "mode": _get_mode(),
+        "desktop": {"available": _desktop_available()},
     }
 
 
@@ -593,10 +732,115 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _desktop_headers(self, content_type: str, length: int, status: int):
+        """Static/desktop response headers. noVNC's page loads inline styles
+        and module scripts from the same origin, so it gets a wider CSP than
+        the JSON API but stays same-origin and clickjacking-protected."""
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                         "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                         "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+
+    def _serve_desktop_asset(self, rel: str):
+        """Serve one noVNC client file from the desktop asset directory."""
+        root = DESKTOP_DIR.resolve()
+        candidate = (root / rel).resolve()
+        try:
+            candidate.relative_to(root)
+        except ValueError:
+            self._json(HTTPStatus.NOT_FOUND, {"error": "Not found."})
+            return
+        if not candidate.is_file():
+            self._json(HTTPStatus.NOT_FOUND, {"error": "Not found."})
+            return
+        body = candidate.read_bytes()
+        content_type = "application/octet-stream"
+        if rel.endswith(".html"):
+            content_type = "text/html; charset=utf-8"
+        elif rel.endswith(".js") or rel.endswith(".mjs"):
+            content_type = "text/javascript; charset=utf-8"
+        elif rel.endswith(".css"):
+            content_type = "text/css; charset=utf-8"
+        elif rel.endswith(".svg"):
+            content_type = "image/svg+xml"
+        elif rel.endswith(".png"):
+            content_type = "image/png"
+        elif rel.endswith(".ico"):
+            content_type = "image/x-icon"
+        elif rel.endswith(".json"):
+            content_type = "application/json; charset=utf-8"
+        elif rel.endswith(".wav") or rel.endswith(".ogg") or rel.endswith(".mp3"):
+            content_type = "audio/mpeg"
+        self._desktop_headers(content_type, len(body), HTTPStatus.OK)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _desktop_page(self):
+        """The Pi Desktop card links here; the noVNC client connects to the
+        same-origin /desktop/websockify stream."""
+        try:
+            body = (DESKTOP_DIR / "vnc.html").read_bytes()
+        except OSError:
+            self._desktop_headers("text/html; charset=utf-8", 0, HTTPStatus.SERVICE_UNAVAILABLE)
+            self.end_headers()
+            return
+        self._desktop_headers("text/html; charset=utf-8", len(body), HTTPStatus.OK)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _websocket_handshake(self) -> bool:
+        """Upgrade an authenticated GET to a WebSocket for the VNC stream."""
+        if self.headers.get("Upgrade", "").lower() != "websocket":
+            return False
+        if "upgrade" not in self.headers.get("Connection", "").lower():
+            return False
+        key = self.headers.get("Sec-WebSocket-Key")
+        if not key:
+            return False
+        self.send_response(HTTPStatus.SWITCHING_PROTOCOLS)
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", _ws_accept(key))
+        self.end_headers()
+        return True
+
     def do_GET(self):
         path = urlparse(self.path).path
         if path in ("/", "/ui/index.html", "/ui/app.js", "/ui/styles.css"):
             self._serve_static(path)
+            return
+        if path == "/desktop":
+            if self._api_guard():
+                # Redirect so noVNC's relative app/ and websockify URLs
+                # resolve against the /desktop/ base.
+                self.send_response(HTTPStatus.MOVED_PERMANENTLY)
+                self.send_header("Location", "/desktop/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            return
+        if path == "/desktop/":
+            if self._api_guard():
+                self._desktop_page()
+            return
+        if path == "/desktop/websockify":
+            if not self._api_guard():
+                return
+            if self._websocket_handshake():
+                try:
+                    _vnc_stream(self.connection)
+                finally:
+                    self.close_connection = True
+            return
+        if path.startswith("/desktop/app/"):
+            if self._api_guard():
+                self._serve_desktop_asset(path[len("/desktop/app/"):])
             return
         try:
             if path == "/api/status":

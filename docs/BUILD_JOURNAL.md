@@ -437,3 +437,47 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - Wayvnc security posture note: with relax_encryption the ARD session is unencrypted on the loopback bridge (journal warns "not all sessions are guaranteed to be encrypted"); traffic stays on the Pi. The old config's VeNCrypt(262) was only offered with TLS creds and noVNC didn't support it, so nothing was lost by the change.
 - Skills practiced: reading upstream neatvnc/wayvnc/noVNC sources to trace a security-negotiation failure instead of guessing; instrumenting the raw RFB-over-WS probe frame-by-frame (hex dumps of every frame); using the wayvnc journal as ground truth for security types; Playwright route-based Host/Origin rewriting to satisfy a same-origin check; Chromium LNA-flag workaround for tunnel-origin WS.
 - AI use: traced the failure through neatvnc `init_security_types` and the VeNCrypt subtype enum, wrote the config-fix script (backup + rewrite), extended the probe to complete the ARD exchange, drove the browser connect sequence (login → connect → credentials → canvas pixel check), and re-read the wayvnc journal after each step.
+
+### Entry 50 — On-demand VNC completion and insecure-context crypto debug
+**Date:** Mon Dec 28 2026
+
+**On-demand VNC lifecycle — complete**
+- `wayvnc.service` is now disabled (stays installed, starts on demand via `systemctl start`); the Polkit rule `49-cyberdeck-control.rules` allows the `cyberdeck-control` user to start/stop/restart only `wayvnc.service`.
+- `server.py` gained a lifecycle block with `desktop_start/stop/touch/ref/unref/force_stop/watchdog_tick/status` helpers. Routes: `GET /desktop/` and `GET /desktop/websockify` call `desktop_start()`; `POST /api/desktop/start` and `POST /api/desktop/stop` for explicit control.
+- UI pill goes Idle → Starting → Streaming via a new `#desktop-state` element and the `#open-desktop-button`. Watchdog fires idle stop ~60 s after refs hit 0.
+- Two bugs found and fixed along the way:
+  - D-Bus unit object-path escape: systemd escapes `.` as `_2e` in unit object paths, so `wayvnc.service` is `wayvnc_2eservice` on D-Bus; fixed via `DESKTOP_UNIT.replace(".", "_2e")`.
+  - `desktop_ref()` was not maintaining proper reference counting; fixed.
+- Full lifecycle verified through the API: start/stop both work, RFB-over-WS e2e test PASS, and the idle stop fires correctly after the last ref is released.
+
+**Debug endpoint add/remove**
+- Added a temporary debug endpoint to `server.py` to inspect desktop state during development; removed it after verification and confirmed the v7 md5 matches v4 (clean tree, no leftovers).
+
+**CSS pointer-events bug fix**
+- Bug: `.desktop-open[aria-disabled="true"]` had `pointer-events: none`, which prevented the warm-up click handler from firing on the idle "Open desktop" button.
+- Fix: removed `pointer-events: none`, kept `opacity: .45` for the dimmed visual (`styles.css` line 322). Deployed UI-only (no service restart), md5 `3a933ae38227bb1347da086eb3671a28`.
+
+**Origin forwarder test harness**
+- Purpose: exercise the full browser flow through the Pi-side origin (noVNC credential submission) without needing the laptop on the `10.42.0.x` subnet.
+- Design: a tiny Python script (`origin-forward.py`) on the Pi at :80 that rewrites Host/Origin headers to `10.42.0.1:8080`, injects an Origin when absent (curl), and relays raw TCP — so both HTTP and WS upgrades pass through.
+- Two bugs found and fixed during bring-up:
+  - A non-blocking recv race; fixed with a 15 s timeout head read.
+  - Missing Origin injection for curl requests.
+- Restart script lives at `/tmp/restart-forward.sh`. Curl-verified: `GET /` → 200, `POST /api/login` → 200, `GET /api/status` returns the desktop payload.
+
+**Browser flow verification**
+- Loaded `http://192.168.1.159/` in the in-app browser, logged in, pill showed IDLE. Clicked "Open desktop": `POST /api/desktop/start` → 200, pill went Starting → Streaming. wayvnc running (restarted 15:32:40), and the WS bridge was confirmed working through the forwarder (wayvnc journal shows the browser connections).
+
+**noVNC credential submission — root cause analysis**
+- Symptom: status stuck at "Credentials are required"; the password field was populated (11 chars) but submission didn't complete, and the canvas stayed 0×0.
+- Diagnosis: checked the console for JS errors and found a `noVNC requires a secure context (TLS)` warning at `rfb.js:102`, plus `TypeError: Cannot read properties of undefined (reading 'importKey')` at `AESECBCipher._importKey` → `window.crypto.subtle.importKey`. Traced the chain: `_negotiateARDAuthAsync` → `legacyCrypto.importKey("raw", key, {name: "AES-ECB"})` → `AESECBCipher._importKey` → `window.crypto.subtle`.
+- Root cause: the page is plain HTTP, so `window.crypto.subtle` is undefined (secure-context requirement). The vendored noVNC v1.5.0-style bundle's ARD (Apple) and RSA-AES auth paths both use WebCrypto for AES encryption. The client picks the first supported security type from the server's list (`rsa-aes256` wins), which crashes.
+- Key insight: plain VNC auth (type 2) uses pure-JS DES (`DESECBCipher`) and needs no WebCrypto — it works over HTTP.
+- Fix design: patch `_negotiateSecurity()` in the deployed `core/rfb.js` to prefer `securityTypeVNCAuth` when available, falling back to current behavior. A research agent was dispatched to verify and produce the exact patch.
+- Bundle identity noted for future work: v1.5.0-style (`vnc.html` entry, no `index.html`; `defaults.json`/`mandatory.json` + `vendor/`); credentials are wired in `app/ui.js` via a click listener on `#noVNC_credentials_button`, not a form submit.
+
+**ARCHITECTURE.md — on-demand lifecycle documented**
+- `docs/ARCHITECTURE.md` updated in place: new "Remote desktop" section (on-demand lifecycle, wayvnc override unit + config, polkit manage-units scoping, `desktop_*` helper list, the routes that start wayvnc, UI pill states Idle/Starting/Streaming, vendored v1.5.0-style noVNC bundle); `POST /api/desktop/start|stop` added to the API table; diagram, Handler bullet, security boundaries, and deployment assumptions refreshed. Verified against code inspection (lifecycle helpers at `server.py` lines 756–927, `desktop_status` at 1420, route dispatch at 1720–1759/1824–1829, pill logic at `ui/app.js` lines 133–143). Desktop state is embedded in `GET /api/status` under the `desktop` key (no separate status endpoint).
+
+**Skills practiced**
+- Origin forwarder design and debugging (two bugs: recv race, Origin injection); noVNC credential mechanics research (click listener vs form submit, v1.5.0 vs v1.6.0 layout); root-cause analysis of the insecure-context crypto failure (tracing the call chain from the console error through LegacyCrypto → AESECBCipher → crypto.subtle); sub-agent dispatch for parallel research and documentation.

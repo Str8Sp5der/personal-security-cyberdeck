@@ -287,9 +287,12 @@
             <div class="section-copy">
               <p class="eyebrow">LOCAL HARDWARE / 02</p>
               <h2>Pi desktop</h2>
-              <p>Open the Raspberry Pi's own screen right here in a window — a remote view of the deck's desktop session.</p>
+              <p>Open the Raspberry Pi's own screen right here in a window. The desktop stream starts on demand and shuts down when idle, so the deck only pays for it while you are using it.</p>
             </div>
-            <a id="open-desktop-button" class="primary-button desktop-open" href="desktop/" target="_blank" rel="noopener" aria-disabled="true"><span>Open desktop</span><span aria-hidden="true">↗</span></a>
+            <div class="desktop-side">
+              <span class="state-pill pending" id="desktop-state">Idle</span>
+              <a id="open-desktop-button" class="primary-button desktop-open" href="desktop/" target="_blank" rel="noopener" aria-disabled="true"><span>Open desktop</span><span aria-hidden="true">↗</span></a>
+            </div>
           </div>
         </section>
 

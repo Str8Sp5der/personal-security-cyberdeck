@@ -130,10 +130,17 @@ function renderStatus(data) {
   document.querySelector("#bar-up-led").className = `led ${uplink.connected ? (internetOkay ? "good" : "pending") : "bad"}`;
 
   renderClients(clients);
-  const desktopOkay = data?.desktop?.available === true;
+  const desktop = data?.desktop || {};
+  const desktopOkay = desktop.available === true;
   const desktopButton = document.querySelector("#open-desktop-button");
   desktopButton.setAttribute("aria-disabled", desktopOkay ? "false" : "true");
-  desktopButton.title = desktopOkay ? "Open the Pi desktop in a new tab" : "Desktop unavailable";
+  desktopButton.title = desktopOkay ? "Open the Pi desktop in a new tab" : "Desktop starting or unavailable";
+  const desktopPill = document.querySelector("#desktop-state");
+  if (desktopPill) {
+    if (desktop.available === true) setPill(desktopPill, "Streaming", "good");
+    else if (desktop.running === true) setPill(desktopPill, "Starting", "pending");
+    else setPill(desktopPill, "Idle", "bad");
+  }
   document.querySelector("#last-updated").textContent = `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
 }
 
@@ -694,10 +701,19 @@ nfcWriteForm.addEventListener("submit", writeNfcTag);
 nfcEmulateForm.addEventListener("submit", startNfcEmulation);
 nfcEmulateStopButton.addEventListener("click", stopNfcEmulation);
 scanSearch.addEventListener("input", renderScanResults);
-document.querySelector("#open-desktop-button").addEventListener("click", (event) => {
+document.querySelector("#open-desktop-button").addEventListener("click", async (event) => {
+  const pill = document.querySelector("#desktop-state");
   if (event.currentTarget.getAttribute("aria-disabled") === "true") {
+    // wayvnc is stopped: nudge the backend to start it, then open the page.
+    // The page request also calls desktop_start() server-side, so this is a
+    // best-effort head start with visible feedback rather than a gate.
     event.preventDefault();
-    showNotice("The Pi desktop is not available right now.", "pending");
+    if (pill) setPill(pill, "Starting", "pending");
+    showNotice("Starting the Pi desktop stream…", "pending");
+    try {
+      await api("/api/desktop/start", { method: "POST", body: "{}" });
+    } catch { /* Fall through: the page load retries the start. */ }
+    window.open("desktop/", "_blank", "noopener");
   }
 });
 

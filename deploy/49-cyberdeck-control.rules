@@ -13,5 +13,16 @@ polkit.addRule(function(action, subject) {
     if (allowed.indexOf(action.id) !== -1) {
         return polkit.Result.YES;
     }
+
+    // On-demand desktop: the control server may start/stop the wayvnc unit
+    // only (never reload, mask, preset, or any other unit) via D-Bus.
+    if (action.id === "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") === "wayvnc.service") {
+        var verb = action.lookup("verb");
+        if (verb === "start" || verb === "stop" || verb === "restart") {
+            return polkit.Result.YES;
+        }
+    }
+
     return polkit.Result.NOT_HANDLED;
 });

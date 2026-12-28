@@ -35,6 +35,9 @@ DESKTOP_DIR = Path(os.environ.get("CYBERDECK_DESKTOP", "/opt/cyberdeck-control/d
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 WS_MAX_FRAME = 1 << 20  # RFB framebuffer frames can exceed the API body cap.
 WS_PROXY_TIMEOUT = 300.0  # Close a proxied VNC stream with no traffic.
+DESKTOP_UNIT = os.environ.get("CYBERDECK_DESKTOP_UNIT", "wayvnc.service")
+DESKTOP_IDLE_SECONDS = float(os.environ.get("CYBERDECK_DESKTOP_IDLE_SECONDS", "60"))
+DESKTOP_START_TIMEOUT = 30.0  # seconds to wait for wayvnc's listener to come up
 BIND = os.environ.get("CYBERDECK_BIND", "10.42.0.1")
 PORT = int(os.environ.get("CYBERDECK_PORT", "8080"))
 SESSION_SECONDS = 12 * 60 * 60
@@ -764,6 +767,166 @@ def _desktop_stream() -> tuple[str, int]:
     return host, port
 
 
+# --- On-demand wayvnc lifecycle --------------------------------------------
+# wayvnc is not always on: the control center starts it (via systemd D-Bus,
+# authorized by the cyberdeck-control polkit rule) the first time the desktop
+# page is requested or a client connects, and stops it again after a quiet
+# period so the idle deck is not carrying a VNC server.
+
+desktop_lock = threading.RLock()
+desktop_refs = 0                 # live client streams bridged right now
+desktop_last_use = 0.0           # monotonic timestamp of the last activity
+desktop_watchdog: threading.Timer | None = None
+
+
+def _desktop_unit_props() -> tuple[str, str]:
+    """Return (LoadState, ActiveState) of the wayvnc unit via systemd D-Bus.
+
+    Falls back to ("", "") when the bus cannot be reached (e.g. polkit or
+    systemd unavailable), which callers treat as "unknown, not running".
+    """
+    try:
+        bus = dbus.SystemBus()
+        # systemd unit object paths escape "." as "_2e" (verified against
+        # systemd's own ListUnits output: wayvnc.service ->
+        # /org/freedesktop/systemd1/unit/wayvnc_2eservice).
+        escaped = DESKTOP_UNIT.replace(".", "_2e")
+        props = dbus.Interface(
+            bus.get_object("org.freedesktop.systemd1", f"/org/freedesktop/systemd1/unit/{escaped}"),
+            "org.freedesktop.DBus.Properties",
+        )
+        get = props.Get
+        load = str(get("org.freedesktop.systemd1.Unit", "LoadState"))
+        active = str(get("org.freedesktop.systemd1.Unit", "ActiveState"))
+        return load, active
+    except Exception:
+        return "", ""
+
+
+def _systemd_start_unit() -> None:
+    bus = dbus.SystemBus()
+    systemd = dbus.Interface(
+        bus.get_object("org.freedesktop.systemd1", "/org/freedesktop/systemd1"),
+        "org.freedesktop.systemd1.Manager",
+    )
+    systemd.StartUnit(DESKTOP_UNIT, "replace")
+
+
+def _systemd_stop_unit() -> None:
+    bus = dbus.SystemBus()
+    systemd = dbus.Interface(
+        bus.get_object("org.freedesktop.systemd1", "/org/freedesktop/systemd1"),
+        "org.freedesktop.systemd1.Manager",
+    )
+    systemd.StopUnit(DESKTOP_UNIT, "replace")
+
+
+def _desktop_listening(timeout: float = 0.5) -> bool:
+    """True when wayvnc's TCP listener accepts a loopback connection."""
+    host, port = _desktop_stream()
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _desktop_warm(timeout: float = DESKTOP_START_TIMEOUT) -> None:
+    """Block until wayvnc's listener answers or the wait budget runs out."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if _desktop_listening():
+            return
+        time.sleep(0.2)
+
+
+def desktop_start() -> bool:
+    """Start wayvnc and wait for its listener. Returns True when ready.
+
+    Fast path when the listener already answers (the service was started by
+    something else, or is mid-start). Otherwise issues StartUnit over the
+    system bus and waits for the listener. polkit must authorize the
+    cyberdeck-control user for org.freedesktop.systemd1.manage-units on this
+    unit, or the call raises AuthorizationFailed.
+    """
+    if _desktop_listening():
+        return True
+    try:
+        _systemd_start_unit()
+    except Exception as exc:  # dbus.exceptions.DBusException and friends
+        LOG.warning("wayvnc StartUnit failed: %s", exc)
+        return False
+    _desktop_warm()
+    ready = _desktop_listening()
+    LOG.info("on-demand wayvnc start ready=%s", ready)
+    return ready
+
+
+def _desktop_stop() -> None:
+    """Stop wayvnc when no client streams remain."""
+    try:
+        _systemd_stop_unit()
+        LOG.info("on-demand wayvnc stopped after idle")
+    except Exception as exc:
+        LOG.warning("wayvnc StopUnit failed: %s", exc)
+
+
+def _desktop_watchdog_tick() -> None:
+    """Run on the watchdog timer: stop wayvnc when idle past the grace."""
+    global desktop_watchdog
+    with desktop_lock:
+        desktop_watchdog = None
+        if desktop_refs > 0:
+            return
+        if time.monotonic() - desktop_last_use < DESKTOP_IDLE_SECONDS:
+            return
+        _desktop_stop()
+
+
+def desktop_touch() -> None:
+    """Record client activity and (re)arm the idle-stop watchdog."""
+    global desktop_watchdog, desktop_last_use
+    with desktop_lock:
+        desktop_last_use = time.monotonic()
+        if desktop_watchdog is None:
+            desktop_watchdog = threading.Timer(DESKTOP_IDLE_SECONDS, _desktop_watchdog_tick)
+            desktop_watchdog.daemon = True
+            desktop_watchdog.start()
+
+
+def desktop_ref() -> None:
+    """Mark a client stream as live; cancels a pending idle stop."""
+    global desktop_refs, desktop_watchdog
+    with desktop_lock:
+        desktop_refs += 1
+        if desktop_watchdog is not None:
+            desktop_watchdog.cancel()
+            desktop_watchdog = None
+
+
+def desktop_unref() -> None:
+    """Mark a client stream as finished; (re)arm the idle-stop watchdog."""
+    global desktop_refs
+    with desktop_lock:
+        desktop_refs = max(0, desktop_refs - 1)
+    desktop_touch()
+
+
+def desktop_force_stop() -> None:
+    """Immediate stop: drop live-stream refs and cancel the watchdog first.
+
+    Used by the manual /api/desktop/stop endpoint; a client that is still
+    connected simply loses its stream and the next page load restarts wayvnc.
+    """
+    global desktop_refs, desktop_watchdog
+    with desktop_lock:
+        desktop_refs = 0
+        if desktop_watchdog is not None:
+            desktop_watchdog.cancel()
+            desktop_watchdog = None
+    _desktop_stop()
+
+
 def _ws_accept(key: str) -> str:
     return base64.b64encode(hashlib.sha1((key + WS_GUID).encode("utf-8")).digest()).decode("ascii")
 
@@ -907,16 +1070,24 @@ def _vnc_stream(websocket) -> None:
     downstream pump.
     """
     host, port = _desktop_stream()
-    try:
-        upstream = socket.create_connection((host, port), timeout=5.0)
-    except OSError:
-        raise ApiError(502, "The Pi desktop stream is not running.")
+    upstream = None
+    # wayvnc may still be starting when the stream connects (the page request
+    # just triggered StartUnit). Retry briefly before giving up.
+    deadline = time.monotonic() + DESKTOP_START_TIMEOUT
+    while upstream is None:
+        try:
+            upstream = socket.create_connection((host, port), timeout=5.0)
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise ApiError(502, "The Pi desktop stream is not running.")
+            time.sleep(0.25)
     upstream.settimeout(WS_PROXY_TIMEOUT)
     websocket.settimeout(WS_PROXY_TIMEOUT)
-    _vnc_handshake(websocket, upstream)
-    reader = threading.Thread(target=_vnc_pump_downstream, args=(websocket, upstream), daemon=True)
-    reader.start()
+    desktop_ref()
     try:
+        _vnc_handshake(websocket, upstream)
+        reader = threading.Thread(target=_vnc_pump_downstream, args=(websocket, upstream), daemon=True)
+        reader.start()
         while True:
             head = _read_exact(websocket, 2)
             first, second = head[0], head[1]
@@ -947,9 +1118,11 @@ def _vnc_stream(websocket) -> None:
             if opcode in (0x0, 0x1, 0x2) and payload:
                 # wayvnc's stream layer needs masked, framed input.
                 upstream.sendall(_ws_frame(payload, opcode=0x2))
+                desktop_touch()
     except (OSError, ApiError):
         pass
     finally:
+        desktop_unref()
         try:
             upstream.close()
         except OSError:
@@ -1240,13 +1413,24 @@ def _set_mode(mode: str) -> None:
 
 
 def _desktop_available() -> bool:
-    """Cheap liveness check for the local wayvnc stream (loopback only)."""
-    host, port = _desktop_stream()
-    try:
-        with socket.create_connection((host, port), timeout=0.4):
-            return True
-    except OSError:
-        return False
+    """Whether the desktop can serve right now: wayvnc's listener answers."""
+    return _desktop_listening(timeout=0.4)
+
+
+def desktop_status() -> dict:
+    """Status payload for the desktop: availability plus unit lifecycle.
+
+    `available` is the cheap listener probe; `running` reflects the unit's
+    ActiveState so the UI can tell "stopped, will start" from "starting".
+    """
+    load, active = _desktop_unit_props()
+    return {
+        "available": _desktop_listening(timeout=0.4),
+        "running": active == "active",
+        "unit": DESKTOP_UNIT,
+        "load_state": load,
+        "active_state": active,
+    }
 
 
 def status_payload() -> dict:
@@ -1261,7 +1445,7 @@ def status_payload() -> dict:
         "ap": {"ssid": ap_ssid, "ip": ap_ip, "clients": _ap_clients()},
         "uplink": {"connected": connected, "ssid": ssid, "signal": signal, "internet": _internet_status()},
         "mode": _get_mode(),
-        "desktop": {"available": _desktop_available()},
+        "desktop": desktop_status(),
     }
 
 
@@ -1532,6 +1716,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/desktop/":
             if self._api_guard():
+                # Kick the on-demand start, but never let a failure wedge the
+                # page: the UI warms up via /api/desktop/start and the WS
+                # bridge retries the connection on its own.
+                try:
+                    desktop_start()
+                except Exception as exc:
+                    LOG.warning("on-demand start from page load failed: %s", type(exc).__name__)
                 self._desktop_page()
             return
         if path == "/desktop/websockify":
@@ -1539,6 +1730,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if self._websocket_handshake():
                 try:
+                    # A client can race ahead of the page request (or open the
+                    # stream directly); make sure wayvnc is up either way.
+                    desktop_start()
                     _vnc_stream(self.connection)
                 finally:
                     self.close_connection = True
@@ -1626,6 +1820,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/nfc/emulate/stop":
                 self._json(HTTPStatus.OK, nfc_emulate_stop())
+                return
+            if path == "/api/desktop/start":
+                ready = desktop_start()
+                self._json(HTTPStatus.OK, {"started": ready, **desktop_status()})
+                return
+            if path == "/api/desktop/stop":
+                desktop_force_stop()
+                self._json(HTTPStatus.OK, {"stopped": True, **desktop_status()})
                 return
             if path == "/api/profiles":
                 payload = self._body()

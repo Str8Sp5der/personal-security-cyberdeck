@@ -347,6 +347,23 @@ h1 { margin-bottom: 8px; font-size: clamp(26px, 5vw, 36px); letter-spacing: -.03
   background: rgba(0, 0, 0, .25); color: var(--text);
   font-family: var(--mono); font-size: 12px;
 }
+.heading-actions { display: flex; align-items: center; gap: 8px; }
+.nfc-reader-status { margin-top: 12px; color: var(--muted); font-size: 11px; letter-spacing: .04em; }
+.nfc-sub-panel { margin-top: 18px; padding: 15px; border: 1px solid var(--line-soft); border-radius: 5px; background: rgba(16, 12, 15, .5); }
+.nfc-sub-panel h3 { margin: 0 0 2px; font-size: 15px; }
+.nfc-sub-panel .section-note { margin: 8px 0 13px; }
+.nfc-sub-panel textarea {
+  width: 100%; min-height: 76px; padding: 10px 12px;
+  border: 1px solid var(--line-soft); border-radius: 4px; outline: 0;
+  background: var(--panel); color: var(--text);
+  font: inherit; font-size: 13px; line-height: 1.5; resize: vertical;
+}
+.nfc-sub-panel textarea:focus { border-color: var(--rasp); box-shadow: 0 0 0 3px var(--rasp-soft); }
+.nfc-write-options { margin-top: 13px; }
+.nfc-write-options .field { max-width: 320px; }
+.nfc-emulate-grid { display: grid; grid-template-columns: 1fr 1.4fr; gap: 13px; }
+.nfc-emulate-state { margin-top: 4px; margin-bottom: 13px; }
+.nfc-emulate-stop { min-height: 32px; }
 
 /* ---------- Pi desktop ---------- */
 .desktop-body { display: flex; align-items: center; justify-content: space-between; gap: 24px; }

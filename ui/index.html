@@ -224,10 +224,60 @@
                 <p class="eyebrow">LOCAL HARDWARE / 01</p>
                 <h2 id="nfc-title">NFC reader</h2>
               </div>
-              <button id="nfc-scan-button" class="primary-button nfc-scan-button" type="button">Scan for tag</button>
+              <div class="heading-actions">
+                <button id="nfc-scan-button" class="primary-button nfc-scan-button" type="button">Scan for tag</button>
+                <button id="nfc-read-button" class="small-button" type="button" title="Read the NDEF message from the presented tag">Read tag</button>
+              </div>
             </div>
-            <p class="section-note">Place a tag you own near the PN532 antenna, then scan. This reads the tag type and UID only; it does not write to the tag.</p>
+            <p class="section-note">Place a tag you own near the PN532 antenna, then scan. Scan reads the tag type and UID; <strong>Read tag</strong> also decodes the NDEF message on Type 2 (NTAG) tags.</p>
+            <p class="nfc-reader-status" id="nfc-reader-status">Reader status not checked yet.</p>
             <div id="nfc-result" class="nfc-result" role="status" aria-live="polite">Reader has not been checked.</div>
+            <div class="nfc-sub-panel">
+              <h3>Write text to a tag</h3>
+              <p class="section-note">Writes an NDEF text record to a Type 2 tag (NTAG family). The write is refused unless the tag's UID starts with the prefix you set. Only tags you own are overwritten.</p>
+              <form id="nfc-write-form" autocomplete="off">
+                <label class="field" for="nfc-write-text">
+                  <span>Text record</span>
+                  <textarea id="nfc-write-text" name="text" rows="3" required autocomplete="off" spellcheck="false" placeholder="Hello from the cyberdeck"></textarea>
+                  <span class="field-hint">UTF-8, 1–2048 bytes. Longer text is rejected.</span>
+                </label>
+                <div class="nfc-write-options">
+                  <label class="field" for="nfc-write-prefix">
+                    <span>UID prefix (optional)</span>
+                    <input id="nfc-write-prefix" name="uid_prefix" type="text" maxlength="20" autocomplete="off" spellcheck="false" placeholder="e.g. 04:A3" />
+                    <span class="field-hint">Refuse to write unless the tag UID starts with this.</span>
+                  </label>
+                </div>
+                <div class="form-footer">
+                  <label class="check-row"><input id="nfc-write-confirm" type="checkbox" required /><span>I own this tag and want to overwrite it</span></label>
+                  <button id="nfc-write-button" class="primary-button" type="submit"><span>Write tag</span><span aria-hidden="true">↗</span></button>
+                </div>
+              </form>
+            </div>
+            <div class="nfc-sub-panel">
+              <div class="section-heading">
+                <h3>Emulate a tag</h3>
+                <button id="nfc-emulate-stop-button" class="small-button danger nfc-emulate-stop" type="button" hidden>Stop emulation</button>
+              </div>
+              <p class="section-note">Turns the PN532 into a virtual Type 4 tag that answers with one text record. Any phone or reader that taps it can decode the message. Runs until stopped; survives a reader restart.</p>
+              <div id="nfc-emulate-state" class="nfc-emulate-state" role="status" aria-live="polite">Emulation state not checked yet.</div>
+              <form id="nfc-emulate-form" autocomplete="off">
+                <div class="nfc-emulate-grid">
+                  <label class="field" for="nfc-emulate-name">
+                    <span>Name</span>
+                    <input id="nfc-emulate-name" name="name" type="text" maxlength="64" required autocomplete="off" spellcheck="false" placeholder="cyberdeck-demo" />
+                  </label>
+                  <label class="field" for="nfc-emulate-text">
+                    <span>Text record</span>
+                    <textarea id="nfc-emulate-text" name="text" rows="2" required autocomplete="off" spellcheck="false" placeholder="Hello from emulation"></textarea>
+                  </label>
+                </div>
+                <div class="form-footer">
+                  <span class="field-hint">Name is 1–64 characters.</span>
+                  <button id="nfc-emulate-start-button" class="primary-button" type="submit"><span>Start emulation</span><span aria-hidden="true">↗</span></button>
+                </div>
+              </form>
+            </div>
           </div>
         </section>
 

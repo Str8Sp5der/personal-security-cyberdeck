@@ -1448,11 +1448,9 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     self.close_connection = True
             return
-        if path.startswith("/desktop/"):
+        if path.startswith("/desktop/app/"):
             if self._api_guard():
-                # noVNC references its files as app/... relative to /desktop/,
-                # so the remainder maps directly onto DESKTOP_DIR.
-                self._serve_desktop_asset(path[len("/desktop/"):])
+                self._serve_desktop_asset(path[len("/desktop/app/"):])
             return
         try:
             if path == "/api/status":

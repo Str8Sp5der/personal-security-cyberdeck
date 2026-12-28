@@ -46,7 +46,7 @@ To work on the live Pi, the runtime must be trusted, attached to CyberdeckLab (o
 1. Browser-side dashboard/VNC verification: join CyberdeckLab from a device and check the NFC panel, the remote-desktop page (`/desktop`), and uplink controls end to end. The Pi-side WS proxy and WS E2E client have passed; only a real browser path is unverified.
 2. NFC write-path verification: get one owned plain NTAG21x (or equivalent) tag and write/read it back through the panel. The write route is deployed but has never been exercised against a real tag. See [`docs/NFC.md`](NFC.md).
 3. Build the home VPN per `docs/VPN.md` steps 1–7 (Pi as WireGuard server, `10.43.0.0/24`, masqueraded peers, `cyberdeck-vpn` nft table). Nothing is installed yet; verify `wg` availability again first.
-4. Wayvnc persistence: confirm `wayvnc.service` survives a reboot (system unit is active; there is also a *failed* `wayvnc-control.service` unit — reconcile or remove it). Decide the right unit and enable it properly for user `z`'s Labwc session.
+4. Wayvnc persistence: `wayvnc-control.service` (a companion unit needing a `--ctl` socket) was disabled and its failed state reset (journal entry 46) - only `wayvnc.service` remains. Confirm `wayvnc.service` survives a reboot and decide the right unit for user `z`'s Labwc session.
 5. Make password-change/rollback behavior safer and replace temporary shared credentials with distinct strong values when the user is ready.
 6. A7000 strain relief, portable power plan, and 3D-printed housing; decide the Pi Zero 2 W role (offload vs. separate desktop).
 7. Evaluate WPA-Enterprise/captive-portal support only when needed. Do not claim support in the current profile manager.

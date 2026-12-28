@@ -135,6 +135,19 @@ h1 { margin-bottom: 8px; font-size: clamp(28px, 5vw, 38px); letter-spacing: -.04
 .nfc-result.error { border-color: rgba(255, 141, 141, .48); color: #ffd1d1; }
 .nfc-result strong { color: var(--text); }
 .nfc-result code { width: fit-content; max-width: 100%; padding: 5px 7px; border: 1px solid rgba(150, 177, 194, .22); border-radius: 7px; background: rgba(0, 0, 0, .18); color: var(--text); font-size: 12px; }
+.nfc-heading-actions { display: flex; align-items: center; gap: 8px; }
+.nfc-reader-status { margin-top: 12px; color: var(--muted); font-size: 11px; letter-spacing: .04em; }
+.nfc-sub-panel { margin-top: 18px; padding: 15px; border: 1px solid var(--line); border-radius: 13px; background: rgba(12, 22, 30, .58); }
+.nfc-sub-panel .section-heading { align-items: flex-start; }
+.nfc-sub-panel .section-heading h2 { font-size: 15px; }
+.nfc-sub-panel .section-note { margin: 8px 0 13px; }
+.nfc-sub-panel textarea { width: 100%; min-height: 76px; padding: 10px 12px; border: 1px solid #3a4e5e; border-radius: 10px; outline: 0; background: #111c26; color: var(--text); font: inherit; font-size: 13px; line-height: 1.5; resize: vertical; }
+.nfc-sub-panel textarea:focus { border-color: var(--mint); box-shadow: 0 0 0 3px rgba(105, 224, 192, .1); }
+.nfc-write-options { margin-top: 13px; }
+.nfc-write-options .field { max-width: 320px; }
+.nfc-emulate-grid { display: grid; grid-template-columns: 1fr 1.4fr; gap: 13px; }
+.nfc-emulate-state { margin-top: 4px; margin-bottom: 13px; }
+.nfc-emulate-stop { min-height: 32px; }
 footer { display: flex; justify-content: space-between; gap: 15px; margin-top: 34px; padding: 17px 0; border-top: 1px solid rgba(150, 177, 194, .16); color: #718391; font-size: 9px; letter-spacing: .12em; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
@@ -155,6 +168,7 @@ footer { display: flex; justify-content: space-between; gap: 15px; margin-top: 3
   .profile-actions .small-button { flex: 1; }
   .client-row { grid-template-columns: 1fr 1fr; }
   .client-row span:last-child { grid-column: 1 / -1; }
+  .nfc-emulate-grid { grid-template-columns: 1fr; }
   footer { font-size: 8px; }
 }
 

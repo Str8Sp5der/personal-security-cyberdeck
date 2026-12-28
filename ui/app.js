@@ -18,6 +18,19 @@ const scanResults = document.querySelector("#scan-results");
 const scanSearch = document.querySelector("#scan-search");
 const nfcScanButton = document.querySelector("#nfc-scan-button");
 const nfcResult = document.querySelector("#nfc-result");
+const nfcReaderStatus = document.querySelector("#nfc-reader-status");
+const nfcReadButton = document.querySelector("#nfc-read-button");
+const nfcWriteForm = document.querySelector("#nfc-write-form");
+const nfcWriteText = document.querySelector("#nfc-write-text");
+const nfcWritePrefix = document.querySelector("#nfc-write-prefix");
+const nfcWriteConfirm = document.querySelector("#nfc-write-confirm");
+const nfcWriteButton = document.querySelector("#nfc-write-button");
+const nfcEmulateForm = document.querySelector("#nfc-emulate-form");
+const nfcEmulateName = document.querySelector("#nfc-emulate-name");
+const nfcEmulateText = document.querySelector("#nfc-emulate-text");
+const nfcEmulateState = document.querySelector("#nfc-emulate-state");
+const nfcEmulateStartButton = document.querySelector("#nfc-emulate-start-button");
+const nfcEmulateStopButton = document.querySelector("#nfc-emulate-stop-button");
 let scannedNetworks = [];
 let authenticated = false;
 let busy = false;
@@ -299,10 +312,12 @@ async function scanNfcTag() {
     const result = await api("/api/nfc/scan", { method: "POST" });
     const reader = result?.reader || {};
     if (!reader.connected) {
+      renderNfcReader(reader);
       nfcResult.className = "nfc-result error";
       nfcResult.textContent = "PN532 reader not detected. Check its SPI connection and power.";
       return;
     }
+    renderNfcReader(reader);
     if (!result.tag) {
       nfcResult.className = "nfc-result success";
       nfcResult.textContent = `Reader ready (${reader.chip || "PN532"}). No tag detected. Hold an owned NFC tag close to the antenna and scan again.`;
@@ -326,6 +341,171 @@ async function scanNfcTag() {
   } finally {
     nfcScanButton.disabled = false;
     nfcScanButton.textContent = "Scan for tag";
+  }
+}
+
+function renderNfcReader(reader) {
+  if (reader?.connected) {
+    nfcReaderStatus.textContent = `PN532 reader detected (${reader.chip || "PN532"}).`;
+  } else if (reader) {
+    nfcReaderStatus.textContent = "PN532 reader not detected. Check its SPI connection and power.";
+  } else {
+    nfcReaderStatus.textContent = "Reader health unknown.";
+  }
+}
+
+function renderNfcPayload(hex) {
+  // Prefer readable text when the payload decodes cleanly as UTF-8; otherwise
+  // fall back to a truncated hex dump.
+  let label = "Payload";
+  let shown = "";
+  let asHex = false;
+  try {
+    const bytes = Uint8Array.from(hex, (char) => parseInt(char, 16));
+    const decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    if (decoded.trim()) { label = "Text"; shown = decoded; }
+  } catch {
+    asHex = true;
+  }
+  if (asHex) shown = hex.length > 200 ? `${hex.slice(0, 200)}… (${hex.length / 2} bytes)` : hex;
+  return { label, shown };
+}
+
+function appendNdefRecords(node, ndef) {
+  const records = ndef?.records || [];
+  if (!records.length) return;
+  const header = document.createElement("span");
+  header.textContent = `${records.length} NDEF record${records.length > 1 ? "s" : ""}${ndef.capacity_bytes ? ` · ${ndef.capacity_bytes}-byte file` : ""}`;
+  node.append(header);
+  records.forEach((record, index) => {
+    const type = document.createElement("strong");
+    type.textContent = `${index + 1}. ${record.type || "00"} (TNF ${record.tnf})`;
+    const { label, shown } = renderNfcPayload(record.payload_hex || "");
+    const body = document.createElement("code");
+    body.textContent = `${label}: ${shown}`;
+    node.append(type, body);
+  });
+}
+
+async function readNfcTag() {
+  nfcReadButton.disabled = true;
+  nfcReadButton.textContent = "Reading…";
+  nfcResult.className = "nfc-result pending";
+  nfcResult.textContent = "Reading the tag's NDEF records…";
+  try {
+    const result = await api("/api/nfc/read", { method: "POST" });
+    nfcResult.className = "nfc-result success";
+    nfcResult.replaceChildren();
+    const target = document.createElement("span");
+    target.textContent = "Tag read complete.";
+    nfcResult.append(target);
+    if (result?.ndef?.records?.length) {
+      appendNdefRecords(nfcResult, result.ndef);
+    } else {
+      const note = document.createElement("span");
+      note.textContent = "No NDEF records found — the tag may hold raw data, or be a Type 4 tag (only Type 2 tags decode here).";
+      nfcResult.append(note);
+    }
+  } catch (error) {
+    if (error.status === 401) return showLogin("Your session expired. Sign in again.");
+    nfcResult.className = "nfc-result error";
+    nfcResult.textContent = `Tag read failed: ${error.message}`;
+  } finally {
+    nfcReadButton.disabled = false;
+    nfcReadButton.textContent = "Read tag";
+  }
+}
+
+async function writeNfcTag(event) {
+  event.preventDefault();
+  const text = nfcWriteText.value.trim();
+  const prefix = nfcWritePrefix.value.trim();
+  if (!text) { showNotice("Enter the text record to write.", "error"); return; }
+  if (!nfcWriteConfirm.checked) { showNotice("Confirm that the tag is yours before writing.", "error"); return; }
+  nfcWriteButton.disabled = true;
+  nfcWriteButton.querySelector("span").textContent = "Writing…";
+  nfcResult.className = "nfc-result pending";
+  nfcResult.textContent = "Writing the text record to the tag…";
+  try {
+    const body = { text, confirm: true };
+    if (prefix) body.uid_prefix = prefix;
+    const result = await api("/api/nfc/write", { method: "POST", body: JSON.stringify(body) });
+    nfcResult.className = "nfc-result success";
+    nfcResult.replaceChildren();
+    const line = document.createElement("span");
+    line.textContent = `Wrote ${result?.bytes_written ?? text.length} bytes to tag ${result?.tag?.uid || "unknown UID"}.`;
+    nfcResult.append(line);
+    nfcWriteText.value = "";
+    nfcWriteConfirm.checked = false;
+  } catch (error) {
+    if (error.status === 401) return showLogin("Your session expired. Sign in again.");
+    nfcResult.className = "nfc-result error";
+    nfcResult.textContent = `Tag write failed: ${error.message}`;
+  } finally {
+    nfcWriteButton.disabled = false;
+    nfcWriteButton.querySelector("span").textContent = "Write tag";
+  }
+}
+
+function renderNfcEmulation(state) {
+  if (state?.running) {
+    nfcEmulateState.className = "nfc-result success";
+    nfcEmulateState.textContent = `Emulating "${state.name || "unnamed"}" as a Type 4 tag (PID ${state.pid}). Tap a phone to decode it.`;
+    nfcEmulateStopButton.hidden = false;
+    nfcEmulateStartButton.disabled = true;
+  } else {
+    nfcEmulateState.className = "nfc-result";
+    nfcEmulateState.textContent = "Emulation is stopped.";
+    nfcEmulateStopButton.hidden = true;
+    nfcEmulateStartButton.disabled = false;
+  }
+}
+
+async function refreshNfcEmulation() {
+  try {
+    renderNfcEmulation(await api("/api/nfc/emulate"));
+  } catch {
+    // Leave the last known state; a failed poll is not worth an error notice.
+  }
+}
+
+async function startNfcEmulation(event) {
+  event.preventDefault();
+  const name = nfcEmulateName.value.trim();
+  const text = nfcEmulateText.value.trim();
+  if (!name) { showNotice("Give the emulated tag a name.", "error"); return; }
+  if (!text) { showNotice("Enter the text record to emulate.", "error"); return; }
+  nfcEmulateStartButton.disabled = true;
+  nfcEmulateStartButton.querySelector("span").textContent = "Starting…";
+  nfcEmulateState.className = "nfc-result pending";
+  nfcEmulateState.textContent = "Starting the emulation…";
+  try {
+    const state = await api("/api/nfc/emulate/start", {
+      method: "POST",
+      body: JSON.stringify({ name, text }),
+    });
+    renderNfcEmulation(state);
+    nfcEmulateText.value = "";
+  } catch (error) {
+    if (error.status === 401) return showLogin("Your session expired. Sign in again.");
+    nfcEmulateState.className = "nfc-result error";
+    nfcEmulateState.textContent = `Could not start emulation: ${error.message}`;
+    nfcEmulateStartButton.disabled = false;
+    nfcEmulateStartButton.querySelector("span").textContent = "Start emulation";
+  }
+}
+
+async function stopNfcEmulation() {
+  nfcEmulateStopButton.disabled = true;
+  nfcEmulateStopButton.textContent = "Stopping…";
+  try {
+    renderNfcEmulation(await api("/api/nfc/emulate/stop", { method: "POST" }));
+  } catch (error) {
+    if (error.status === 401) return showLogin("Your session expired. Sign in again.");
+    showNotice(`Could not stop emulation: ${error.message}`, "error");
+  } finally {
+    nfcEmulateStopButton.disabled = false;
+    nfcEmulateStopButton.textContent = "Stop emulation";
   }
 }
 
@@ -468,6 +648,10 @@ modeSelect.addEventListener("change", async () => {
 document.querySelector("#refresh-button").addEventListener("click", refresh);
 document.querySelector("#scan-button").addEventListener("click", scanNearbyNetworks);
 nfcScanButton.addEventListener("click", scanNfcTag);
+nfcReadButton.addEventListener("click", readNfcTag);
+nfcWriteForm.addEventListener("submit", writeNfcTag);
+nfcEmulateForm.addEventListener("submit", startNfcEmulation);
+nfcEmulateStopButton.addEventListener("click", stopNfcEmulation);
 scanSearch.addEventListener("input", renderScanResults);
 
 async function bootstrap() {
@@ -476,6 +660,9 @@ async function bootstrap() {
     showDashboard();
     renderStatus(status);
     await refresh();
+    // Refresh the NFC reader health and any surviving emulation state.
+    try { renderNfcReader(await api("/api/nfc/reader")); } catch { /* Ignore. */ }
+    await refreshNfcEmulation();
   } catch (error) {
     showLogin(error.status === 401 ? "" : `Controller unavailable: ${error.message}`);
   }
@@ -483,3 +670,4 @@ async function bootstrap() {
 
 bootstrap();
 window.setInterval(refresh, 15000);
+window.setInterval(refreshNfcEmulation, 15000);

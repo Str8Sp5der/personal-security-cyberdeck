@@ -186,10 +186,69 @@
               <p class="eyebrow">LOCAL HARDWARE / 01</p>
               <h2 id="nfc-title">NFC reader</h2>
             </div>
-            <button id="nfc-scan-button" class="primary-button nfc-scan-button" type="button">Scan for tag</button>
+            <div class="nfc-heading-actions">
+              <button id="nfc-scan-button" class="primary-button nfc-scan-button" type="button">Scan for tag</button>
+              <button id="nfc-read-button" class="small-button nfc-scan-button" type="button">Read tag</button>
+            </div>
           </div>
-          <p class="section-note">Place a tag you own near the PN532 antenna, then scan. This reads the tag type and UID only; it does not write to the tag.</p>
-          <div id="nfc-result" class="nfc-result" role="status" aria-live="polite">Reader has not been checked.</div>
+          <p class="section-note">Place a tag you own near the PN532 antenna, then scan. Scanning reports the tag type and UID; reading it decodes its NDEF records.</p>
+          <div id="nfc-reader-status" class="nfc-reader-status">Reader has not been checked.</div>
+          <div id="nfc-result" class="nfc-result" role="status" aria-live="polite">No action yet.</div>
+
+          <div class="nfc-sub-panel">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">LOCAL HARDWARE / 02</p>
+                <h2>Write a tag</h2>
+              </div>
+            </div>
+            <p class="section-note">Writes one text record to a Type 2 tag (NTAG21x). It overwrites whatever the tag already holds, so confirm it is yours first.</p>
+            <form id="nfc-write-form" autocomplete="off">
+              <label class="field full-field" for="nfc-write-text">
+                <span>Text record</span>
+                <textarea id="nfc-write-text" rows="3" required placeholder="Hello from the cyberdeck"></textarea>
+              </label>
+              <div class="nfc-write-options">
+                <label class="field" for="nfc-write-prefix">
+                  <span>UID prefix (optional)</span>
+                  <input id="nfc-write-prefix" type="text" autocomplete="off" placeholder="04:A3" />
+                  <span class="field-hint">Refuse the write unless the tag UID starts with these bytes.</span>
+                </label>
+              </div>
+              <div class="form-footer">
+                <label class="check-row"><input id="nfc-write-confirm" type="checkbox" required /><span>I own this tag and it is safe to overwrite</span></label>
+                <button id="nfc-write-button" class="primary-button" type="submit"><span>Write tag</span><span aria-hidden="true">→</span></button>
+              </div>
+            </form>
+          </div>
+
+          <div class="nfc-sub-panel">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">LOCAL HARDWARE / 03</p>
+                <h2>Emulate a tag</h2>
+              </div>
+              <button id="nfc-emulate-stop-button" class="small-button danger nfc-emulate-stop" type="button" hidden>Stop emulation</button>
+            </div>
+            <p class="section-note">Turns the PN532 into a Type 4 tag that answers with one text record. Any phone or reader that taps it can decode the message.</p>
+            <div id="nfc-emulate-state" class="nfc-emulate-state">Emulation is stopped.</div>
+            <form id="nfc-emulate-form" autocomplete="off">
+              <div class="nfc-emulate-grid">
+                <label class="field" for="nfc-emulate-name">
+                  <span>Name</span>
+                  <input id="nfc-emulate-name" type="text" maxlength="64" required autocomplete="off" placeholder="Cyberdeck" />
+                </label>
+                <label class="field" for="nfc-emulate-text">
+                  <span>Text record</span>
+                  <textarea id="nfc-emulate-text" rows="2" required placeholder="Hello from the cyberdeck"></textarea>
+                </label>
+              </div>
+              <div class="form-footer">
+                <span class="field-hint">Runs until stopped; survives a reader restart.</span>
+                <button id="nfc-emulate-start-button" class="primary-button" type="submit"><span>Start emulation</span><span aria-hidden="true">▶</span></button>
+              </div>
+            </form>
+          </div>
         </section>
       </main>
 

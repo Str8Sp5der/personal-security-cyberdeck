@@ -58,6 +58,7 @@ Build a custom, portable security lab around the Raspberry Pi 400. It should pro
 | I-08 | NFC write path untested against a real tag | Open | Needs an owned plain NTAG21x (or the Kirby Amiibo) on the antenna; route needs no UID prefix. See entry 48 and `docs/NFC.md`. |
 | I-09 | eth0 wired client access — physical plug-in acceptance test pending | Open | Bridge (br0 = eth0 + wlan1/AP, shared DHCP+NAT) verified via netns/veth simulation and a full reboot test, but no physical cable was available. Human must plug a cable into Pi eth0 and confirm: 10.42.0.x lease, `http://10.42.0.1:8080/` reachable, internet works, unplug/replug recycles cleanly, two clients coexist. See entry 51. |
 | I-10 | Undervoltage under load (`0x50000`, recovered) | Open | Pi 400 shows under-voltage latched under VNC/stream load (dmesg cycles every ~6–10 s); ARM clock unaffected, temp 36 °C. Earlier PC-USB-power case was fixed by a MacBook USB-C charger (line 18) — this is a recurrence under load, so the current supply is marginal for streaming. Get a proper 5.1 V/3 A PSU (or low-drop cable), re-check `vcgencmd get_throttled` after swap. See entry 52. |
+| I-11 | No separate cgroup for NFC/Wi-Fi work | Open (minor) | NFC/Wi-Fi share the control center's 20% CPU quota with the WS bridge and desktop proxy; wayvnc is separately capped at 50% CPU / 128M. Fine at current sizes; revisit if guaranteed NFC/Wi-Fi headroom during streaming is wanted (e.g., separate service or CPUWeight tuning). See entry 52. |
 ## LinkedIn story notes
 - **Working theme:** Building a personal security lab from hardware already on hand, learning by testing, and documenting the process.
 - Capture real milestones, failures, fixes, and lessons as they happen. Avoid claiming a feature works until it has been tested.
@@ -563,6 +564,12 @@ The bridge deployment rebooted the Pi once; boot was clean (16:31:10). Post-rebo
 **Undervoltage under load (observed live)**
 - The noVNC status pill showed a low-voltage warning while streaming. `vcgencmd get_throttled` = `0x50000` (bits 16/20: under-voltage occurred, **recovered**; no active throttling), dmesg alternates "Undervoltage detected!" / "Voltage normalised" every ~6–10 s under load, temp 36 °C, ARM clock full 1.8 GHz.
 - Interpretation: the PSU droops under VNC/stream load; the Pi 400 wants a solid 5.1 V / 3 A supply. Entry line 18 already recorded an earlier `0x50000` from PC-USB power fixed by a MacBook USB-C charger — this is a **recurrence under load**, so the current supply is marginal for streaming. Track as I-10; recommend a proper 5.1 V/3 A PSU (or low-drop cable) and re-check `get_throttled` after the swap.
+
+**Resource caps audit (verified live 17:17)**
+- `wayvnc.service` already carried `MemoryMax=128M` + `CPUQuota=50%` (plus `ProtectSystem=strict`, `NoNewPrivileges`, GPU via CMA heap) — pre-existing in the unit, previously unrecorded in the journal. `cyberdeck-control.service` carries `MemoryMax=128M` + `CPUQuota=20%` and full hardening (`MemoryDenyWriteExecute`, `RestrictAddressFamilies`, etc.).
+- `systemctl is-enabled`: wayvnc `disabled`, cyberdeck-control `enabled` — on-demand lifecycle confirmed.
+- Live load when idle (user's session connected but screen static): wayvnc 0.1% CPU / 99 MB RSS / 2.5% MEM; 3.4 GB free of 3.8 GB. "Runs only on demand + idle-stops + capped" is now fully evidenced.
+- Remaining gap (tracked, not a bug): NFC/Wi-Fi share the control center's 20% CPU quota with the WS bridge and desktop proxy — no separate cgroup for them. Fine at these sizes; revisit if guaranteed NFC/Wi-Fi headroom during streaming is ever wanted.
 
 **Skills practiced**
 - Reading `threading.Timer` single-shot semantics as a bug class; designing a self-rearming watchdog tick; verifying via journal timeline reconstruction (start-arm → stream → unref → tick → stop) instead of trusting a single `is-active` reading; D-Bus unit-path escaping; distinguishing live-stream refs from benign status probes in wayvnc's journal; secure-context vs insecure-context crypto behavior in browsers; reading `vcgencmd get_throttled` bit semantics (occurred vs active throttling) under load.

@@ -36,6 +36,12 @@ let authenticated = false;
 let busy = false;
 let apNameEdited = false;
 
+// The backend counts payload limits in UTF-8 bytes (server.py NFC_MAX_PAYLOAD);
+// a naive maxlength would over-count multibyte characters client-side.
+function utf8ByteLength(text) {
+  return new TextEncoder().encode(text).length;
+}
+
 async function api(path, options = {}) {
   const response = await fetch(path, {
     ...options,
@@ -445,6 +451,11 @@ async function writeNfcTag(event) {
   const text = nfcWriteText.value.trim();
   const prefix = nfcWritePrefix.value.trim();
   if (!text) { showNotice("Enter the text record to write.", "error"); return; }
+  const textBytes = utf8ByteLength(text);
+  if (textBytes > 2048) {
+    showNotice(`Text is ${textBytes} UTF-8 bytes; the limit is 2048. Remove ${textBytes - 2048} bytes.`, "error");
+    return;
+  }
   if (!nfcWriteConfirm.checked) { showNotice("Confirm that the tag is yours before writing.", "error"); return; }
   nfcWriteButton.disabled = true;
   nfcWriteButton.querySelector("span").textContent = "Writing…";
@@ -457,7 +468,7 @@ async function writeNfcTag(event) {
     nfcResult.className = "nfc-result success";
     nfcResult.replaceChildren();
     const line = document.createElement("span");
-    line.textContent = `Wrote ${result?.bytes_written ?? text.length} bytes to tag ${result?.tag?.uid || "unknown UID"}.`;
+    line.textContent = `Wrote ${result?.bytes_written ?? textBytes} bytes to tag ${result?.tag?.uid || "unknown UID"}.`;
     nfcResult.append(line);
     nfcWriteText.value = "";
     nfcWriteConfirm.checked = false;
@@ -486,6 +497,7 @@ function renderNfcEmulation(state) {
 }
 
 async function refreshNfcEmulation() {
+  if (!authenticated) return;
   try {
     renderNfcEmulation(await api("/api/nfc/emulate"));
   } catch {
@@ -499,6 +511,11 @@ async function startNfcEmulation(event) {
   const text = nfcEmulateText.value.trim();
   if (!name) { showNotice("Give the emulated tag a name.", "error"); return; }
   if (!text) { showNotice("Enter the text record to emulate.", "error"); return; }
+  const textBytes = utf8ByteLength(text);
+  if (textBytes > 2048) {
+    showNotice(`Text is ${textBytes} UTF-8 bytes; the limit is 2048. Remove ${textBytes - 2048} bytes.`, "error");
+    return;
+  }
   nfcEmulateStartButton.disabled = true;
   nfcEmulateStartButton.querySelector("span").textContent = "Starting…";
   nfcEmulateState.className = "nfc-result pending";

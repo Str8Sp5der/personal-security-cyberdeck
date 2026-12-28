@@ -24,7 +24,7 @@ from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
 
 
 LOG = logging.getLogger("cyberdeck-control")
@@ -53,14 +53,24 @@ NFC_MAX_RECORDS = 4
 NFC_MAX_PAYLOAD = 2048
 NFC_READ_TIMEOUT = 15.0
 NFC_WRITE_TIMEOUT = 20.0
+# NTAG215 layout (libnfc 1.8.0 utils/nfc-mfultralight.c): a full MFD dump is
+# 135 pages x 4 bytes = 540 bytes. Pages 0-1 are UID/BCC, page 2 is internal
+# lock bytes, page 3 (bytes 12-15) is the capability container, pages 4..131
+# (bytes 16..527) are the 504 user bytes that hold the Type 2 NDEF file
+# (TLV + message + null terminator), and pages 132-134 (bytes 528..539) are
+# the config/auth pages. nfc-mfultralight w skips pages 0-3 by default, so the
+# dump can be written back without touching those regions.
+NTAG215_MFD_SIZE = 540
+NTAG215_DATA_START = 16   # page 4: NDEF file TLV begins here
+NTAG215_DATA_SIZE = 504   # pages 4..131 user data
+NTAG215_DATA_END = NTAG215_DATA_START + NTAG215_DATA_SIZE  # exclusive
+NTAG215_SINGLE_LEN_MAX = 253  # 1-byte TLV length; beyond this needs an extended TLV
 
 sessions: dict[str, float] = {}
 login_failures: dict[str, tuple[int, float]] = {}
-ws_sockets: set = set()
-ws_sockets_lock = threading.Lock()
 state_lock = threading.RLock()
 nm_lock = threading.RLock()
-nfc_lock = threading.Lock()
+nfc_lock = threading.RLock()  # Reentrant: nfc_read() holds it while calling nfc_scan().
 nfc_emulate_lock = threading.RLock()  # Reentrant: start/stop call nfc_emulate_status().
 nfc_emulate_proc: subprocess.Popen | None = None
 
@@ -104,7 +114,11 @@ def _ndef_hex(value: str) -> bytes:
 
 
 def _ndef_type4_payload(file_hex: str) -> bytes:
-    """Return the NDEF message file from a Type 4 tag's NDEF-file hex dump."""
+    """Return the NDEF message from a Type 4 tag's NDEF-file hex dump.
+
+    Kept for the documented Type 4 limitation note and offline tooling; the
+    live read/write paths use the Type 2 MFD dump flow instead.
+    """
     try:
         data = _ndef_hex(file_hex)
     except ValueError as exc:
@@ -123,8 +137,9 @@ def _ndef_type4_payload(file_hex: str) -> bytes:
 
 
 def _ndef_from_dump(dump_hex: str) -> dict | None:
-    """Parse a Type 2 tag's NDEF data-area hex into {"type","capacity_bytes","records"}.
+    """Parse a full 540-byte MFD dump into {"type","capacity_bytes","records"}.
 
+    The NDEF file starts at page 4 (byte 16): TLV (0x03 <len>) + NDEF message.
     Raises ValueError for unrecognized dumps; ApiError when the NDEF message
     itself is malformed. Returns None when no NDEF data is present.
     """
@@ -132,28 +147,42 @@ def _ndef_from_dump(dump_hex: str) -> dict | None:
         dump = _ndef_hex(dump_hex)
     except ValueError as exc:
         raise ApiError(400, "Tag dump must be valid hex.") from exc
-    ndef_file = dump[4:12]
-    if len(ndef_file) < 6 or ndef_file[0] != 0x03:
-        return None  # Data area is not a Type 2 NDEF file.
-    capacity = 1 if ndef_file[1] == 0xFE else ndef_file[1]
+    if len(dump) < NTAG215_DATA_START + 2:
+        raise ValueError("dump too short to contain an NDEF file")
+    ndef_start = NTAG215_DATA_START
+    if dump[ndef_start] != 0x03:
+        return None  # Page 4 does not start a Type 2 NDEF TLV.
+    length = dump[ndef_start + 1]
+    if length == 0xFF:
+        # Extended TLV: two-byte little-endian length after the 0xFF marker.
+        if len(dump) < ndef_start + 4:
+            raise ValueError("truncated extended TLV")
+        length = int.from_bytes(dump[ndef_start + 2:ndef_start + 4], "little")
+        ndef_start += 4
+    ndef_len = 2 if length == 0xFF else length + 2
+    ndef_file = dump[ndef_start:ndef_start + ndef_len]
+    if len(ndef_file) < ndef_len:
+        raise ValueError("NDEF file TLV runs past the tag data")
+    message = ndef_file[2:]
+    capacity = NTAG215_DATA_SIZE
     records: list[dict] = []
-    pos = 2 + capacity
-    while pos < len(dump):
-        if dump[pos] == 0x00:  # Null terminator.
+    pos = 0
+    while pos < len(message):
+        if message[pos] == 0x00:  # Null terminator.
             break
-        header = dump[pos]
-        if pos + 2 > len(dump) or (header & 0x3F) != 1 or (header & 0x1F) != 0x10:
+        header = message[pos]
+        if pos + 2 > len(message) or (header & 0x3F) != 1 or (header & 0x1F) != 0x10:
             raise ValueError("malformed NDEF record")
         short_ndef_message = bool(header & 0x10)
-        type_length = dump[pos + 1]
-        payload_length = dump[pos + 2] if short_ndef_message else int.from_bytes(dump[pos + 2:pos + 4], "big")
+        type_length = message[pos + 1]
+        payload_length = message[pos + 2] if short_ndef_message else int.from_bytes(message[pos + 2:pos + 4], "big")
         if payload_length > NFC_MAX_PAYLOAD:
             raise ApiError(413, "NDEF record payload is larger than the supported 2048-byte maximum.")
         start = pos + 3 if short_ndef_message else pos + 4
-        if start + type_length + payload_length > len(dump):
+        if start + type_length + payload_length > len(message):
             raise ValueError("NDEF record runs past the tag data")
-        rtype = dump[start:start + type_length]
-        payload = dump[start + type_length:start + type_length + payload_length]
+        rtype = message[start:start + type_length]
+        payload = message[start + type_length:start + type_length + payload_length]
         record: dict = {
             "tnf": header & 0x07,
             "type": rtype.hex().upper() or "00",
@@ -230,13 +259,23 @@ def _ndef_from_records(records: list[dict]) -> bytes:
 
 def _ndef_write_file(ndef: bytes) -> Path:
     """Stage a 0600 NDEF file under the NFC data directory; caller deletes it."""
+    return _ndef_stage_file(ndef, "ndef", ".bin")
+
+
+def _ndef_stage_mfd(memory: bytes) -> Path:
+    """Stage a full 540-byte MFD image for nfc-mfultralight w; caller deletes it."""
+    return _ndef_stage_file(memory, "mfd", ".mfd")
+
+
+def _ndef_stage_file(data: bytes, prefix: str, suffix: str) -> Path:
+    """Write data to a 0600 staging file under the NFC data directory."""
     try:
         NFC_DATA_DIR.mkdir(parents=True, exist_ok=True)
         os.chmod(NFC_DATA_DIR, 0o700)
     except OSError as exc:
         raise ApiError(500, "The NFC data directory could not be prepared.") from exc
-    path = NFC_DATA_DIR / f"ndef-{secrets.token_hex(6)}.bin"
-    path.write_bytes(ndef)
+    path = NFC_DATA_DIR / f"{prefix}-{secrets.token_hex(6)}{suffix}"
+    path.write_bytes(data)
     os.chmod(path, 0o600)
     return path
 
@@ -265,24 +304,42 @@ def _nfc_tool(args: list[str], timeout: float, action: str) -> str:
 
 
 def _nfc_type2_tag_dump() -> str:
-    """Read a Type 2 tag and return the full 135-page memory dump as hex."""
-    tool = _nfc_tool(["nfc-list", "--format", "mfd:212", "-r", "0"], NFC_READ_TIMEOUT, "read tag dump")
-    dump = "".join(re.findall(r"[0-9a-fA-F]{2}", tool))
-    if len(dump) < 1080:
+    """Read a Type 2 tag and return the full NTAG215 MFD memory dump as hex.
+
+    Uses nfc-mfultralight r, which writes the complete 135-page MFD image
+    (540 bytes) to a file; libnfc 1.8.0's nfc-list has no dump option. The
+    password/pack bytes nfc-mfultralight copies into the dump are zeroed so a
+    later write does not try to re-write the auth pages.
+    """
+    path = NFC_DATA_DIR / f"mfd-{secrets.token_hex(6)}.mfd"
+    try:
+        NFC_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        os.chmod(NFC_DATA_DIR, 0o700)
+    except OSError as exc:
+        raise ApiError(500, "The NFC data directory could not be prepared.") from exc
+    try:
+        _nfc_tool(["nfc-mfultralight", "r", str(path)], NFC_READ_TIMEOUT, "read tag dump")
+        try:
+            dump = path.read_bytes().hex()
+        except OSError as exc:
+            raise ApiError(503, "The reader did not return a complete Type 2 tag dump. Move a single NDEF tag close to the antenna and retry.") from exc
+    finally:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+    if len(dump) < NTAG215_MFD_SIZE * 2:
         raise ApiError(
             503,
             "The reader did not return a complete Type 2 tag dump. Move a single NDEF tag close to the antenna and retry.",
         )
-    return dump
+    return dump[: NTAG215_MFD_SIZE * 2]  # Truncate any trailing tool output bytes.
 
 
-def _nfc_type4_tag_dump() -> str:
-    """Read a Type 4 tag's NDEF file and return its hex; non-Type 4 raises ApiError."""
-    tool = _nfc_tool(["nfc-list", "--format", "ndef"], NFC_READ_TIMEOUT, "read tag ndef file")
-    ndef_hex = "".join(re.findall(r"[0-9a-fA-F]{2}", tool))
-    if not ndef_hex:
-        raise ApiError(503, "The tag did not expose an NDEF file. A Type 2 tag can be read with the scan route instead.")
-    return ndef_hex
+# _ndef_type4_payload() is kept above: Type 4 tags expose an NDEF file, but
+# libnfc 1.8.0 ships no reader for it (nfc-read-forum-tag3 is Type 3/Felica
+# only), so reading and writing Type 4 NDEF content is a documented
+# limitation (see docs/NFC.md).
 
 
 def nfc_scan() -> dict:
@@ -354,24 +411,29 @@ def nfc_reader_health() -> dict:
 
 
 def nfc_read() -> dict:
-    """Bounded read of the tag in front of the reader; NDEF records or raw dump."""
+    """Bounded read of the tag in front of the reader; NDEF records plus raw dump.
+
+    Type 2 (NTAG21x) tags are read via their full MFD dump. Type 4 tags
+    expose an NDEF file too, but libnfc 1.8.0 ships no tool that reads one
+    (nfc-read-forum-tag3 is Type 3/Felica only), so the dump is returned with
+    ndef=None and the limitation is documented in docs/NFC.md.
+    """
     with nfc_lock:
         nfc_scan()  # Raises ApiError when the reader is absent or the tag cannot be found.
         dump = None
         try:
             dump = _nfc_type2_tag_dump()
         except ApiError:
-            pass  # Not a Type 2 tag; try the Type 4 NDEF file below.
+            pass  # Not a Type 2 tag; dump stays None for the Type 4 note below.
         try:
             if dump is not None:
                 ndef = _ndef_from_dump(dump)
                 return {"tag": {"readable": True, "target": "type2"},
                         "ndef": ndef, "dump_hex": dump}
-            ndef_hex = _nfc_type4_tag_dump()
-            ndef = {"type": "type4", "capacity_bytes": None,
-                    "records": _ndef_type4_records(ndef_hex)}
             return {"tag": {"readable": True, "target": "type4"},
-                    "ndef": ndef, "dump_hex": ndef_hex}
+                    "ndef": None, "dump_hex": None,
+                    "note": "Type 4 tag detected; reading Type 4 NDEF files is a "
+                            "documented limitation (see docs/NFC.md)."}
         except ApiError as exc:
             if exc.status == 503:
                 raise ApiError(503, "The tag could not be read. Keep one owned tag steady near the antenna and try again.") from exc
@@ -382,7 +444,12 @@ def nfc_read() -> dict:
 
 
 def _ndef_type4_records(ndef_hex: str) -> list[dict]:
-    """Parse a Type 4 NDEF file's message bytes into the same record shape as _ndef_from_dump."""
+    """Parse a Type 4 NDEF file's message bytes into the same record shape as _ndef_from_dump.
+
+    Type 4 read is currently a documented limitation: libnfc 1.8.0 ships no
+    tool that dumps a Type 4 tag's NDEF file (nfc-read-forum-tag3 is
+    Type 3/Felica only), so this is kept for offline tooling.
+    """
     try:
         message = _ndef_type4_payload(ndef_hex)
     except ApiError as exc:
@@ -448,12 +515,13 @@ def nfc_write(payload: dict) -> dict:
     """Write one NDEF text record to the present tag.
 
     Target is NTAG21x/Type 2 (135-page MFD dump, memory lock) with an optional
-    uid_prefix ownership guard; Type 4 targets write via their NDEF file.
+    uid_prefix ownership guard. Type 4 targets are rejected: libnfc 1.8.0 has
+    no Type 4 writer (nfc-list takes no -w option).
     """
     if payload.get("confirm") is not True:
         raise ApiError(400, "Confirm that the tag is owned by you and safe to overwrite.")
     text = payload.get("text")
-    if not isinstance(text, str) or not text or len(text) > NFC_MAX_PAYLOAD:
+    if not isinstance(text, str) or not text or len(text.encode("utf-8")) > NFC_MAX_PAYLOAD:
         raise ApiError(400, "Write text must be 1–2048 UTF-8 bytes.")
     try:
         message = _ndef_encode_text(text)
@@ -471,34 +539,36 @@ def nfc_write(payload: dict) -> dict:
             if len(wanted) > len(present) or present[:len(wanted)] != wanted:
                 raise ApiError(409, "Presented tag UID does not start with the required prefix.")
         try:
-            dump = _nfc_type2_tag_dump()
+            dump_hex = _nfc_type2_tag_dump()
         except ApiError:
-            dump = None
+            dump_hex = None
         path: Path | None = None
         try:
-            if dump is not None and len(dump) >= 1080:
-                # NTAG21x/Type 2 target: preserve the tag dump (UID + config) and
-                # rebuild the Type 2 NDEF file (TLV, message, null terminator) in place.
-                if prefix is not None:
-                    guard_uid = _ndef_dump_uid(dump)
-                    if guard_uid and not guard_uid.startswith(" ".join(f"{byte:02X}" for byte in wanted)):
-                        raise ApiError(409, "Tag UID does not match the required prefix.")
-                ndef_len = len(message)
-                data_area = 132 * 4 - 4 * 4  # Pages 4..131 of an NTAG215 = 504 bytes.
-                if 2 + ndef_len > data_area:
-                    raise ApiError(413, "NDEF message is larger than the tag's user memory.")
-                memory = bytearray(bytes.fromhex(dump))
-                memory[4:12] = bytes([0x03, 2 + ndef_len, 0x00, data_area]) + b"\x00" * 4  # NDEF file header.
-                memory[12:12 + ndef_len] = message
-                memory[12 + ndef_len:data_area + 4] = b"\x00" * (data_area - ndef_len)  # Null-terminate the file.
-                path = _ndef_write_file(bytes(memory))
-                _nfc_tool(["nfc-mfultralight", "w", str(path)], NFC_WRITE_TIMEOUT, "write tag")
-                return {"tag": {"uid": uid, "target": "type2"}, "bytes_written": ndef_len}
-            # Type 4 target: build an NDEF file and let libnfc write it.
-            ndef_file = NFC_T4_TLV + len(message).to_bytes(2, "big") + message
-            path = _ndef_write_file(ndef_file)
-            _nfc_tool(["nfc-list", "--format", "ndef", "-w", str(path)], NFC_WRITE_TIMEOUT, "write tag ndef file")
-            return {"tag": {"uid": uid, "target": "type4"}, "bytes_written": len(message)}
+            if dump_hex is None:
+                raise ApiError(503, "The tag does not look like a Type 2 (NTAG21x) tag; only "
+                                     "Type 2 write is supported (see docs/NFC.md).")
+            if prefix is not None:
+                guard_uid = _ndef_dump_uid(dump_hex)
+                if guard_uid and not guard_uid.startswith(" ".join(f"{byte:02X}" for byte in wanted)):
+                    raise ApiError(409, "Tag UID does not match the required prefix.")
+            ndef_len = len(message)
+            if 2 + ndef_len > NTAG215_SINGLE_LEN_MAX:
+                raise ApiError(413, "NDEF message is larger than the Type 2 tag's 253-byte single-length limit.")
+            # NTAG21x layout: pages 0-1 UID/BCC, page 2 internal lock, page 3
+            # (bytes 12-15) capability container, pages 4..131 (bytes 16..527)
+            # user data holding the Type 2 NDEF file, pages 132-134 (bytes
+            # 528-539) config/auth. Rebuild the NDEF file at byte 16 (TLV +
+            # message, null-terminated), zero-fill the rest of the data area,
+            # and zero the PWD/PACK bytes nfc-mfultralight copies into the
+            # dump so the write does not re-write the auth pages.
+            memory = bytearray(bytes.fromhex(dump_hex))
+            memory[16:24] = bytes([0x03, 2 + ndef_len, 0x00, NTAG215_DATA_SIZE]) + b"\x00" * 4  # NDEF file header.
+            memory[24:24 + ndef_len] = message
+            memory[24 + ndef_len:NTAG215_DATA_END] = b"\x00" * (NTAG215_DATA_SIZE - ndef_len)  # Null-terminate the file.
+            memory[532:NTAG215_MFD_SIZE] = b"\x00" * 8  # Zero PWD/PACK; no auth re-write.
+            path = _ndef_stage_mfd(bytes(memory))
+            _nfc_tool(["nfc-mfultralight", "w", str(path)], NFC_WRITE_TIMEOUT, "write tag")
+            return {"tag": {"uid": uid, "target": "type2"}, "bytes_written": ndef_len}
         except ApiError:
             raise
         except Exception as exc:
@@ -577,7 +647,7 @@ def nfc_emulate_start(payload: dict) -> dict:
     text = payload.get("text")
     if not isinstance(name, str) or not name.strip() or len(name) > 64:
         raise ApiError(400, "Emulation name must be 1–64 characters.")
-    if not isinstance(text, str) or not text or len(text) > NFC_MAX_PAYLOAD:
+    if not isinstance(text, str) or not text or len(text.encode("utf-8")) > NFC_MAX_PAYLOAD:
         raise ApiError(400, "Emulation text must be 1–2048 UTF-8 bytes.")
     try:
         message = _ndef_encode_text(text)
@@ -604,7 +674,8 @@ def nfc_emulate_start(payload: dict) -> dict:
             raise ApiError(503, "The NFC emulation process could not be launched.") from exc
         global nfc_emulate_proc
         nfc_emulate_proc = proc
-        state = {"pid": proc.pid, "name": name.strip(), "started_at": time.time()}
+        state = {"pid": proc.pid, "name": name.strip(), "started_at": time.time(),
+                 "infile": str(path)}
         _nfc_emulate_save(state)
         return {"running": True, "name": state["name"], "pid": proc.pid, "started_at": state["started_at"]}
 
@@ -620,37 +691,54 @@ def nfc_emulate_stop() -> dict:
             target = proc.pid
         elif state and not _nfc_emulate_stopped(state["pid"]):
             target = state["pid"]
+        infile = (state or {}).get("infile")
         if target is None:
+            # Nothing to signal; still clear any staged NDEF infile.
+            if isinstance(infile, str):
+                try:
+                    Path(infile).unlink(missing_ok=True)
+                except OSError:
+                    pass
             nfc_emulate_proc = None
             _nfc_emulate_save(None)
             return {"running": False}
-        LOG.info("nfc emulate stop")
+    # The emulate lock is released before the (potentially slow) signal/reap
+    # sequence below: SIGINT + 2 s wait + SIGKILL + 1 s wait + wait(5) could
+    # otherwise block a concurrent status/start for ~8 s.
+    LOG.info("nfc emulate stop")
+    try:
+        os.kill(target, signal.SIGINT)
+    except ProcessLookupError:
+        pass
+    except OSError as exc:
+        LOG.warning("NFC emulate stop signal failed (%s)", type(exc).__name__)
+    deadline = time.time() + 2.0
+    while time.time() < deadline and not _nfc_emulate_stopped(target):
+        time.sleep(0.05)
+    if not _nfc_emulate_stopped(target):
         try:
-            os.kill(target, signal.SIGINT)
-        except ProcessLookupError:
+            os.kill(target, signal.SIGKILL)
+        except (ProcessLookupError, OSError):
             pass
-        except OSError as exc:
-            LOG.warning("NFC emulate stop signal failed (%s)", type(exc).__name__)
-        deadline = time.time() + 2.0
-        while time.time() < deadline and not _nfc_emulate_stopped(target):
+        for _ in range(20):
+            if _nfc_emulate_stopped(target):
+                break
             time.sleep(0.05)
-        if not _nfc_emulate_stopped(target):
-            try:
-                os.kill(target, signal.SIGKILL)
-            except (ProcessLookupError, OSError):
-                pass
-            for _ in range(20):
-                if _nfc_emulate_stopped(target):
-                    break
-                time.sleep(0.05)
-        if proc is not None:
-            try:
-                proc.wait(timeout=5.0)
-            except subprocess.TimeoutExpired:
-                pass
+    if proc is not None:
+        try:
+            proc.wait(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            pass
+    with nfc_emulate_lock:
         nfc_emulate_proc = None
-        _nfc_emulate_save(None)
-        return {"running": False}
+    # The emulated process has exited; remove the staged NDEF infile.
+    if isinstance(infile, str):
+        try:
+            Path(infile).unlink(missing_ok=True)
+        except OSError:
+            pass
+    _nfc_emulate_save(None)
+    return {"running": False}
 
 
 def nm_objects():
@@ -738,6 +826,12 @@ def _vnc_pump_downstream(websocket, upstream) -> None:
             if not chunk:
                 return
             buf += chunk
+            if len(buf) > WS_MAX_FRAME:
+                # A partial frame larger than the cap never completes; the
+                # connection is wedged. Close it rather than growing the
+                # buffer without bound (mirrors the client-side cap).
+                LOG.warning("Upstream frame buffer exceeded %d bytes; closing", WS_MAX_FRAME)
+                return
     except OSError:
         pass
 

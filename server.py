@@ -707,19 +707,110 @@ def _read_exact(sock, size: int) -> bytes:
 
 
 def _vnc_pump_downstream(websocket, upstream) -> None:
-    """Forward wayvnc's RFB bytes back to the browser as WebSocket frames."""
+    """Re-emit wayvnc's upstream WebSocket frames for the browser.
+
+    In --websocket mode wayvnc already writes unmasked WebSocket frames (its
+    stream layer frames every send as a binary frame). The pump must preserve
+    that framing: it parses each upstream frame header and rewrites the payload
+    as a fresh unmasked frame for the browser, so RFB byte boundaries survive
+    the hop. Raw re-framing would corrupt the stream whenever a frame header
+    shares a TCP segment with its payload.
+    """
+    buf = bytearray()
     try:
         while True:
-            data = upstream.recv(65536)
-            if not data:
-                break
-            websocket.sendall(_ws_frame(data, opcode=0x2))
+            while True:
+                frame = _parse_upstream_frame(buf)
+                if frame is None:
+                    break
+                header_len, opcode, payload = frame
+                del buf[:header_len]
+                if opcode in (0x1, 0x2) and payload:
+                    websocket.sendall(_ws_frame(payload, opcode=0x2))
+                elif opcode == 0x8:  # close
+                    try:
+                        websocket.sendall(_ws_frame(payload, opcode=0x8))
+                    except OSError:
+                        pass
+                    return
+            chunk = upstream.recv(65536)
+            if not chunk:
+                return
+            buf += chunk
     except OSError:
         pass
 
 
+def _parse_upstream_frame(buf) -> tuple[int, int, bytes] | None:
+    """Pop one complete WebSocket frame off the head of a buffer.
+
+    Returns (header_length, opcode, payload) or None when the buffer does not
+    yet hold a full frame. Server frames are unmasked per RFC 6455.
+    """
+    if len(buf) < 2:
+        return None
+    opcode = buf[0] & 0x0F
+    length = buf[1] & 0x7F
+    offset = 2
+    if length == 126:
+        if len(buf) < offset + 2:
+            return None
+        length = int.from_bytes(buf[offset:offset + 2], "big")
+        offset += 2
+    elif length == 127:
+        if len(buf) < offset + 8:
+            return None
+        length = int.from_bytes(buf[offset:offset + 8], "big")
+        offset += 8
+    if len(buf) < offset + length:
+        return None
+    return offset + length, opcode, bytes(buf[offset:offset + length])
+
+
+def _vnc_handshake(websocket, upstream) -> None:
+    """Perform wayvnc's WebSocket handshake on the client's behalf.
+
+    In --websocket mode wayvnc expects the first request on the socket to be an
+    HTTP upgrade (GET /), answers with 101, and only then starts the RFB
+    greeting. noVNC performs that handshake itself when talking directly to
+    wayvnc; here the browser already upgraded to the control server, so the
+    bridge repeats it upstream. Any bytes that follow the 101 on the same
+    segment are wayvnc's already-framed output and pass straight through.
+    """
+    key = base64.b64encode(os.urandom(16)).decode("ascii")
+    request = (
+        "GET / HTTP/1.1\r\n"
+        "Host: 127.0.0.1\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        f"Sec-WebSocket-Key: {key}\r\n"
+        "Sec-WebSocket-Version: 13\r\n"
+        "\r\n"
+    ).encode("ascii")
+    upstream.sendall(request)
+    # Read until the blank line that ends the 101 response headers.
+    buf = bytearray()
+    while b"\r\n\r\n" not in buf:
+        chunk = upstream.recv(1024)
+        if not chunk:
+            raise ApiError(502, "The desktop stream closed during the handshake.")
+        buf += chunk
+    head, _, rest = bytes(buf).partition(b"\r\n\r\n")
+    if b" 101" not in head.split(b"\r\n")[0]:
+        raise ApiError(502, "The desktop stream rejected the WebSocket handshake.")
+    if rest:
+        # wayvnc's first framed bytes can arrive with the 101; pass them on.
+        websocket.sendall(rest)
+
+
 def _vnc_stream(websocket) -> None:
-    """Bridge one WebSocket: read client frames, echo server frames back."""
+    """Bridge one WebSocket: read client frames, echo server frames back.
+
+    Both directions speak RFC 6455. The browser's frames are already masked, so
+    the bridge re-frames each client payload as one masked upstream frame for
+    wayvnc's stream layer; wayvnc's unmasked frames are re-emitted by the
+    downstream pump.
+    """
     host, port = _desktop_stream()
     try:
         upstream = socket.create_connection((host, port), timeout=5.0)
@@ -727,6 +818,7 @@ def _vnc_stream(websocket) -> None:
         raise ApiError(502, "The Pi desktop stream is not running.")
     upstream.settimeout(WS_PROXY_TIMEOUT)
     websocket.settimeout(WS_PROXY_TIMEOUT)
+    _vnc_handshake(websocket, upstream)
     reader = threading.Thread(target=_vnc_pump_downstream, args=(websocket, upstream), daemon=True)
     reader.start()
     try:
@@ -758,7 +850,8 @@ def _vnc_stream(websocket) -> None:
             if opcode == 0xA:  # pong
                 continue
             if opcode in (0x0, 0x1, 0x2) and payload:
-                upstream.sendall(payload)
+                # wayvnc's stream layer needs masked, framed input.
+                upstream.sendall(_ws_frame(payload, opcode=0x2))
     except (OSError, ApiError):
         pass
     finally:
@@ -1355,9 +1448,11 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     self.close_connection = True
             return
-        if path.startswith("/desktop/app/"):
+        if path.startswith("/desktop/"):
             if self._api_guard():
-                self._serve_desktop_asset(path[len("/desktop/app/"):])
+                # noVNC references its files as app/... relative to /desktop/,
+                # so the remainder maps directly onto DESKTOP_DIR.
+                self._serve_desktop_asset(path[len("/desktop/"):])
             return
         try:
             if path == "/api/status":

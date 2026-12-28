@@ -611,6 +611,7 @@ def nfc_emulate_start(payload: dict) -> dict:
 
 def nfc_emulate_stop() -> dict:
     """Stop the running emulation: SIGINT, then SIGKILL after 2 s. Idempotent."""
+    global nfc_emulate_proc
     with nfc_emulate_lock:
         state = _nfc_emulate_state()
         proc = nfc_emulate_proc

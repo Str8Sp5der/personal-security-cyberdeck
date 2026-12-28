@@ -13,23 +13,27 @@ Read this page first for a current snapshot, then follow [`AGENTS.md`](../AGENTS
 Last verified on the Pi 400:
 
 - `cyberdeck-ap` is active/autoconnect on A7000 `wlan1`, SSID `CyberdeckLab`, address `10.42.0.1/24`.
-- The last uplink switch test moved `wlan0` to the phone hotspot (`172.20.10.10/28` via `172.20.10.1`) while the AP client kept `10.42.0.145`. Automatic mode later switched back to the saved home uplink (`192.168.1.234/24` via `192.168.1.254`). Both saved profiles have priority `0`; equal-priority profiles can switch based on signal after repeated scans. The exact trigger was not logged.
+- The last uplink switch test moved `wlan0` to the phone hotspot (`172.20.10.10/28` via `172.20.10.1`) while the AP client kept `10.42.0.145`. Automatic mode later switched back to the saved home uplink (`192.168.1.234/24` via `192.168.1.254`; live it is now `192.168.1.159/24`). Both saved profiles have priority `0`; equal-priority profiles can switch based on signal after repeated scans. The exact trigger was not logged.
 - The user's AP client had DHCP address `10.42.0.145`; it appeared in the dashboard as `Unnamed Wi-Fi device` with IP/MAC because no friendly hostname was provided.
 - NetworkManager shared mode is active. Its `nm-shared-wlan1` nftables table forwards AP-client traffic and masquerades it out the active uplink. DNS listens on `10.42.0.1:53`, DHCP on UDP 67. AP client DNS resolution and Pi HTTPS connectivity were observed.
 - From the AP client, a direct DNS query to the home uplink gateway `192.168.1.254` succeeded. The same query to the phone-hotspot gateway `172.20.10.1` timed out, likely because that gateway did not answer the service request; this is not evidence of an allowlist.
 - The user reported that internet continued working after switching from home Wi-Fi to the phone hotspot. No home-internet outage was needed for the check.
-- The local control service is enabled and running at `http://10.42.0.1:8080`.
+- The local control service is enabled and running at `http://10.42.0.1:8080`, with the NFC panel (read/write/emulate wired to `/api/nfc/*`) and the desktop-shell UI redesign deployed. `server.py` md5 on the Pi is `5b11afc2b8254cb58c90b1b8aeb41bb0` plus the `nfc_emulate_stop` global fix.
+- Remote desktop is live: wayvnc listens on `127.0.0.1:5900` (WebSocket mode) under a system unit; the control center proxies `/desktop` + `/desktop/websockify` + the vendored noVNC bundle. A Pi-side raw-socket WebSocket client completed the handshake and received wayvnc's `RFB 003.008` greeting through the proxy (browser-side verification still pending a CyberdeckLab client).
+- NFC: PN532 v1.6 verified on SPI. Scan/read/write/emulate API routes are deployed and exercised from the Pi: emulate start/stop/state cycle passed against the live service. No tag has been written yet (only the Kirby Amiibo is available and it does not present targets).
 - The user chose a temporary shared build password for the AP and control page. It is intentionally not recorded in this public repository; obtain it from the user if needed. Recommend distinct stronger credentials before regular field use.
 
 Current topology is a private routed/NAT subnet, not an 802.1Q tagged VLAN. AP clients can initiate connections to the internet and any reachable uplink-LAN device, subject to that target's services/firewall. Upstream devices see the Pi's `wlan0` address and do not have a route to initiate sessions into `10.42.0.0/24`. Clients on the same AP are not isolated from each other by current rules.
 
 ## Code map
 
-- `server.py`: local HTTP API, NetworkManager D-Bus profile management, uplink selector, AP/client status.
-- `ui/`: static phone/Retroid dashboard.
+- `server.py`: local HTTP API, NetworkManager D-Bus profile management, uplink selector, AP/client status, NFC read/write/emulate, and the `/desktop*` noVNC/WS proxy.
+- `ui/`: static phone/Retroid dashboard with the NFC panel.
 - `deploy/cyberdeck-control.service`: constrained `cyberdeck-control` service account and resource limits.
 - `deploy/49-cyberdeck-control.rules`: narrow Polkit actions for NetworkManager operations.
 - `docs/ARCHITECTURE.md`: API, network model, security boundaries, and known limits.
+- `docs/NFC.md`: PN532 wiring, bring-up, and current status.
+- `docs/VPN.md`: home-VPN plan A (Pi as WireGuard server) and 7-step build plan; nothing installed yet.
 - `docs/PI_ACCESS.md`: current trusted SSH method and privilege caveats.
 - `docs/BUILD_JOURNAL.md`: full history and issue tracker.
 
@@ -39,12 +43,12 @@ To work on the live Pi, the runtime must be trusted, attached to CyberdeckLab (o
 
 ## Highest-value next work
 
-1. Baseline AP-client DHCP, DNS, and HTTPS access are now verified. If validating an uplink LAN target, choose a service known to be listening; one gateway answered DNS while the phone hotspot gateway did not.
-2. Verify access to another actual uplink-LAN service if a reachable target is available. Respect that target's own authorization and firewall. Do not add a per-device allowlist; the user wants normal outbound access to reachable uplink devices.
-3. Ask whether same-AP clients should be able to communicate; current rules permit it.
-4. Make password-change/rollback behavior safer and replace temporary shared credentials with distinct strong values when the user is ready.
-5. PN532 SPI detection is verified as `PN532 v1.6`, and the authenticated scan panel is deployed. Next, have the user view it on the AP and, if they have a plain owned tag, test a read; no tag has been scanned yet. See [`docs/NFC.md`](NFC.md). Later add A7000 strain relief and measure portable power needs.
-6. Evaluate WPA-Enterprise/captive-portal support only when needed. Do not claim support in the current profile manager.
-7. After NFC work, decide whether the user wants a separate VPN endpoint into their home LAN; current AP sharing is routed/NAT and does not create a VPN.
+1. Browser-side dashboard/VNC verification: join CyberdeckLab from a device and check the NFC panel, the remote-desktop page (`/desktop`), and uplink controls end to end. The Pi-side WS proxy and WS E2E client have passed; only a real browser path is unverified.
+2. NFC write-path verification: get one owned plain NTAG21x (or equivalent) tag and write/read it back through the panel. The write route is deployed but has never been exercised against a real tag. See [`docs/NFC.md`](NFC.md).
+3. Build the home VPN per `docs/VPN.md` steps 1–7 (Pi as WireGuard server, `10.43.0.0/24`, masqueraded peers, `cyberdeck-vpn` nft table). Nothing is installed yet; verify `wg` availability again first.
+4. Wayvnc persistence: confirm `wayvnc.service` survives a reboot (system unit is active; there is also a *failed* `wayvnc-control.service` unit — reconcile or remove it). Decide the right unit and enable it properly for user `z`'s Labwc session.
+5. Make password-change/rollback behavior safer and replace temporary shared credentials with distinct strong values when the user is ready.
+6. A7000 strain relief, portable power plan, and 3D-printed housing; decide the Pi Zero 2 W role (offload vs. separate desktop).
+7. Evaluate WPA-Enterprise/captive-portal support only when needed. Do not claim support in the current profile manager.
 
 No tests were run during the last documentation pass. Live checks are recorded in the journal; distinguish those from a formal test suite.

@@ -5,14 +5,15 @@
 ```text
 Phone / Retroid browser
         |
-        | HTTP, private AP only (10.42.0.1:8080)
+        | HTTP + WebSocket, private AP only (10.42.0.1:8080)
         v
 Static UI + Python controller (`cyberdeck-control` user)
-        |                         |
-        | NetworkManager D-Bus     | read-only radio status (`iw`)
-        v                         v
-NetworkManager                 wlan0 uplink / wlan1 AP
-        |
+        |               |                  |
+        | NetworkManager | read-only radio  | VNC bridge + noVNC
+        | D-Bus          | status (`iw`)     | bundle (`/desktop`)
+        v               v                  v
+NetworkManager       wlan0/wlan1      wayvnc (127.0.0.1:5900)
+        |                              Labwc session, user z
         +-- saved uplink profiles, DHCP/DNS/NAT shared AP
 ```
 
@@ -35,8 +36,8 @@ The private AP subnet is available to devices associated with CyberdeckLab. It i
 - `run`, `nm_objects`, and profile helpers: fixed-argument local commands and NetworkManager D-Bus operations.
 - `scan_networks`, `_iw_link`, `_ap_clients`, and `status_payload`: current wireless and client state. Client rows are limited to currently associated `wlan1` stations; the service enriches them from DHCP leases when readable, then `/proc/net/arp` for IP/MAC data. If a friendly hostname is unavailable, the UI labels the client `Unnamed Wi-Fi device`. The service does not need read access to NetworkManager's root-only state directory.
 - `UplinkSelector`: every 35 seconds scans and considers only saved profiles with autoconnect enabled. Higher profile priority wins. Equal-priority switching needs a signal improvement of 22 percentage points. It requires two consecutive observations and has a 60-second switch cooldown. Manual mode disables proactive switching.
-- `Handler`: static file serving, session login, same-origin guarded mutations, and JSON API.
-- The explicit `POST /api/nfc/scan` route runs bounded `nfc-scan-device -v` and `nfc-list -v` commands against the fixed SPI device, returns the chip model and at most a present tag's technology/UID, and does not store scan data. The controller service needs supplementary membership in the OS `spi` group to access `/dev/spidev0.0`.
+- `Handler`: static file serving, session login, same-origin guarded mutations, and JSON API. The `/desktop*` prefix is dispatched before the static routes: `/desktop` redirects to `/desktop/`, `/desktop/websockify` performs the WebSocket upgrade and bridges the VNC stream, and any other `/desktop/...` path serves the vendored noVNC bundle with the `/desktop/` prefix stripped (so `/desktop/app/ui.js` maps to `desktop/app/ui.js`). The bundle is at `/opt/cyberdeck-control/desktop/` (root-owned, group-readable), pointed at by `CYBERDECK_DESKTOP`.
+- `POST /api/nfc/scan` runs bounded `nfc-scan-device -v` and `nfc-list -v` commands against the fixed SPI device and returns the chip model and at most a present tag's technology/UID. `POST /api/nfc/read` reads the presented tag as a Type 2 dump or Type 4 NDEF file (bounded timeouts, `nfc_lock`), parses NDEF records, and returns the raw dump hex; `POST /api/nfc/write` writes one UTF-8 text record (optionally guarded by a UID prefix the caller must confirm) as Type 2 or Type 4 depending on the detected tag. `POST /api/nfc/emulate/start` launches `nfc-emulate-forum-tag4` on a generated Type 4 TLV file with one text record (≤2048 bytes, max 4 records per message); `POST /api/nfc/emulate/stop` SIGINTs then SIGKILLs it; `GET /api/nfc/emulate` reports the reconciled state (persisted PID + live process check). Emulation state lives in `/var/lib/cyberdeck-control/nfc-emulation.json`; NDEF files are written under `/var/lib/cyberdeck-control/nfc/` with 0600 permissions. The controller service needs supplementary membership in the OS `spi` group to access `/dev/spidev0.0`.
 - `_restart_ap`: applies a brief delayed down/up to `cyberdeck-ap` after an AP setting change; client disconnection is expected.
 
 Profile credentials are owned by NetworkManager. The controller password verifier is read from `/etc/cyberdeck-control/credentials.json`, not from this repository. Runtime state (including auto/manual mode) is stored under `/var/lib/cyberdeck-control/`.
@@ -58,25 +59,34 @@ All routes are same-origin at `http://10.42.0.1:8080`. Login creates an HttpOnly
 | `DELETE /api/profiles/{uuid}` | Session + same origin | Removes a saved profile |
 | `POST /api/mode` | Session + same origin | Body `{mode:"auto"}` or `{mode:"manual"}` |
 | `POST /api/ap` | Session + same origin | Body `{ssid,password,confirm_disconnect:true}`; blank password retains current key |
+| `POST /api/nfc/scan` | Session | Reader health plus, when a tag is present, its technology/UID and a parsed NDEF preview |
+| `POST /api/nfc/read` | Session | Reads the presented tag: Type 2 raw dump hex, or Type 4 NDEF records; bounded 15 s tag wait |
+| `POST /api/nfc/write` | Session | Body `{text,uid_prefix}`; writes one text record to a Type 2 or Type 4 tag; the caller must confirm a non-empty UID prefix |
+| `GET /api/nfc/emulate` | Session | Reconciled emulation state (`running`, `name`, `pid`, `started_at`) |
+| `POST /api/nfc/emulate/start` | Session | Body `{name,text}`; starts a persistent Type 4 text-record emulation |
+| `POST /api/nfc/emulate/stop` | Session | Stops the emulation (SIGINT, then SIGKILL after 2 s); idempotent |
+| `GET /api/status` (via `/desktop` redirect) | Session | `desktop.available` reflects whether the wayvnc listener answers |
+| `GET /desktop/...` | Session | Vendored noVNC bundle and WebSocket bridge (`/desktop/websockify`) to `127.0.0.1:5900` |
 
 The static UI is served at `/`, `/ui/index.html`, `/ui/app.js`, and `/ui/styles.css`. Frontend request details are also in `ui/README.md`.
 
 ## NFC integration
 
-The PN532 is an HW-230/ITEAD-style board and is verified communicating as `PN532 v1.6` over SPI. See [`NFC.md`](NFC.md) for the pin map and bring-up record. The bounded explicit scan route and authenticated UI panel are deployed. The scan only returns chip model and, when present, a tag's technology/UID. It does not store tag data. Do not claim generic card cloning or emulation support: supported behavior depends on the tag type and library.
+The PN532 is an HW-230/ITEAD-style board and is verified communicating as `PN532 v1.6` over SPI. See [`NFC.md`](NFC.md) for the pin map and bring-up record. Beyond the bounded scan, the controller exposes read (Type 2 dump or Type 4 NDEF file), write (one text record, Type 2 or Type 4 depending on the detected tag), and Type 4 text-record emulation (`nfc-emulate-forum-tag4` on a generated TLV file). Emulation is a persistent listener process reconciled against `/var/lib/cyberdeck-control/nfc-emulation.json`, so it survives a service restart; NDEF files are written under `/var/lib/cyberdeck-control/nfc/` with 0600 permissions. Do not claim generic card cloning or full tag-type emulation: supported behavior depends on the tag type and the PN532's target mode (target mode exposes only a short UID, so exact 7-byte-UID tags such as Amiibos cannot be replicated). Do not claim write-path verification for a tag type until a known tag of that type has been written and read back.
 
 ## Security boundaries
 
 - Bind defaults to `10.42.0.1:8080`; do not expose this controller on the uplink or public interfaces.
 - The service runs as the unprivileged `cyberdeck-control` account with systemd resource and filesystem restrictions. The Polkit rule grants only NetworkManager scan, network control, system-profile modification, and protected Wi-Fi sharing actions to that account.
-- The service also receives the existing `spi` group so its fixed read-only NFC endpoint can access the PN532. No tag-write or emulation command is exposed.
+- The service also receives the existing `spi` group so its fixed NFC endpoints can access the PN532. NFC read/write/emulate run as the service account with a fixed environment and argument lists; emulation state is written under `/var/lib/cyberdeck-control/`.
+- The `/desktop*` prefix proxies to a local wayvnc listener on `127.0.0.1:5900` that the session owner runs; only the WebSocket bridge and bundle assets traverse the controller, and the noVNC page itself is served from the same origin. The wayvnc listener is loopback-only and not exposed on the AP interface.
 - The web service does not execute user-provided shell commands. Keep subprocess argument lists fixed and avoid logging request bodies, URLs with secrets, or credentials.
 - The UI uses HTTP, so protection depends on the private WPA2 AP and application login. Do not describe this as end-to-end encrypted.
 - The SSH account `z` currently has a no-password full sudo rule for automation. It is a distinct security debt, not a capability that should be copied into this service.
 
 ## Deployment assumptions
 
-The systemd unit expects the source at `/opt/cyberdeck-control/server.py`, UI at `/opt/cyberdeck-control/ui`, and credentials at `/etc/cyberdeck-control/credentials.json`. NetworkManager must be active and expose `wlan0` and `wlan1`. The AP profile `cyberdeck-ap` must already exist. These are current device assumptions, not a general installer; update deployment docs if they change.
+The systemd unit expects the source at `/opt/cyberdeck-control/server.py`, UI at `/opt/cyberdeck-control/ui`, credentials at `/etc/cyberdeck-control/credentials.json`, and (optionally) the noVNC bundle at `/opt/cyberdeck-control/desktop/`. NetworkManager must be active and expose `wlan0` and `wlan1`. The AP profile `cyberdeck-ap` must already exist. These are current device assumptions, not a general installer; update deployment docs if they change.
 
 ## Known limitations
 

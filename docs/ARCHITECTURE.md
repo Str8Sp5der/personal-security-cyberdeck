@@ -37,18 +37,18 @@ The private AP subnet is available to devices associated with CyberdeckLab. It i
 - `scan_networks`, `_iw_link`, `_ap_clients`, and `status_payload`: current wireless and client state. Client rows are limited to currently associated `wlan1` stations; the service enriches them from DHCP leases when readable, then `/proc/net/arp` for IP/MAC data. If a friendly hostname is unavailable, the UI labels the client `Unnamed Wi-Fi device`. The service does not need read access to NetworkManager's root-only state directory.
 - `UplinkSelector`: every 35 seconds scans and considers only saved profiles with autoconnect enabled. Higher profile priority wins. Equal-priority switching needs a signal improvement of 22 percentage points. It requires two consecutive observations and has a 60-second switch cooldown. Manual mode disables proactive switching.
 - `Handler`: static file serving, session login, same-origin guarded mutations, and JSON API. The `/desktop*` prefix is dispatched before the static routes: `/desktop` redirects to `/desktop/`, `/desktop/websockify` performs the WebSocket upgrade and bridges the VNC stream, and any other `/desktop/...` path serves the vendored noVNC bundle with the `/desktop/` prefix stripped (so `/desktop/app/ui.js` maps to `desktop/app/ui.js`). The bundle is at `/opt/cyberdeck-control/desktop/` (root-owned, group-readable), pointed at by `CYBERDECK_DESKTOP`.
-- `POST /api/nfc/scan` runs bounded `nfc-scan-device -v` and `nfc-list -v` commands against the fixed SPI device and returns the chip model and at most a present tag's technology/UID. `POST /api/nfc/read` reads the presented tag as a Type 2 dump or Type 4 NDEF file (bounded timeouts, `nfc_lock`), parses NDEF records, and returns the raw dump hex; `POST /api/nfc/write` writes one UTF-8 text record (optionally guarded by a UID prefix the caller must confirm) as Type 2 or Type 4 depending on the detected tag. `POST /api/nfc/emulate/start` launches `nfc-emulate-forum-tag4` on a generated Type 4 TLV file with one text record (≤2048 bytes, max 4 records per message); `POST /api/nfc/emulate/stop` SIGINTs then SIGKILLs it; `GET /api/nfc/emulate` reports the reconciled state (persisted PID + live process check). Emulation state lives in `/var/lib/cyberdeck-control/nfc-emulation.json`; NDEF files are written under `/var/lib/cyberdeck-control/nfc/` with 0600 permissions. The controller service needs supplementary membership in the OS `spi` group to access `/dev/spidev0.0`.
+- `POST /api/nfc/scan` runs bounded `nfc-scan-device -v` and `nfc-list -v` commands against the fixed SPI device and returns the chip model and at most a present tag's technology/UID. `POST /api/nfc/read` reads the presented tag as a Type 2 dump or Type 4 NDEF file (bounded timeouts, `nfc_lock`), parses NDEF records, and returns the raw dump hex; `POST /api/nfc/write` writes one UTF-8 text record (optionally guarded by a UID prefix the caller must confirm) to a presented NTAG21x/Type 2 tag (libnfc 1.8.0 has no Type 4 NDEF writer; Type 4 targets are rejected with a 422). `POST /api/nfc/emulate/start` launches `nfc-emulate-forum-tag4` on a generated Type 4 TLV file with one text record (≤2048 bytes); `POST /api/nfc/emulate/stop` SIGINTs then SIGKILLs it; `GET /api/nfc/emulate` reports the reconciled state (persisted PID + live process check). Emulation state lives in `/var/lib/cyberdeck-control/nfc-emulation.json`; NDEF files are written under `/var/lib/cyberdeck-control/nfc/` with 0600 permissions. The controller service needs supplementary membership in the OS `spi` group to access `/dev/spidev0.0`.
 - `_restart_ap`: applies a brief delayed down/up to `cyberdeck-ap` after an AP setting change; client disconnection is expected.
 
 Profile credentials are owned by NetworkManager. The controller password verifier is read from `/etc/cyberdeck-control/credentials.json`, not from this repository. Runtime state (including auto/manual mode) is stored under `/var/lib/cyberdeck-control/`.
 
 ## API
 
-All routes are same-origin at `http://10.42.0.1:8080`. Login creates an HttpOnly, SameSite=Strict session cookie with a 12-hour lifetime. Authenticated mutations also require an Origin matching this host. JSON request bodies are limited to 8 KiB. Error responses use an `error` field.
+All routes are same-origin at `http://10.42.0.1:8080`. Login creates an HttpOnly, SameSite=Strict session cookie with a 12-hour lifetime. Authenticated mutations also require an Origin matching this host. JSON request bodies are limited to 8 KiB (4 KiB on the NFC write and emulate-start routes). Error responses use an `error` field.
 
 | Method and path | Authentication | Purpose |
 | --- | --- | --- |
-| `GET /api/status` | Session | AP, uplink, internet reachability, mode, and clients |
+| `GET /api/status` | Session | AP, uplink, internet reachability, mode, clients, and `desktop.available` (whether the wayvnc listener answers) |
 | `GET /api/profiles` | Session | Saved profile metadata (never returns passwords) |
 | `GET /api/scan` | Session | Visible uplink networks from `wlan0` |
 | `POST /api/login` | No session; same origin | Body `{password}`; creates session |
@@ -61,11 +61,11 @@ All routes are same-origin at `http://10.42.0.1:8080`. Login creates an HttpOnly
 | `POST /api/ap` | Session + same origin | Body `{ssid,password,confirm_disconnect:true}`; blank password retains current key |
 | `POST /api/nfc/scan` | Session | Reader health plus, when a tag is present, its technology/UID and a parsed NDEF preview |
 | `POST /api/nfc/read` | Session | Reads the presented tag: Type 2 raw dump hex, or Type 4 NDEF records; bounded 15 s tag wait |
-| `POST /api/nfc/write` | Session | Body `{text,uid_prefix}`; writes one text record to a Type 2 or Type 4 tag; the caller must confirm a non-empty UID prefix |
+| `POST /api/nfc/write` | Session | Body `{text,uid_prefix}`; writes one text record to a presented NTAG21x/Type 2 tag (Type 4 rejected with 422); the caller must confirm a non-empty UID prefix |
 | `GET /api/nfc/emulate` | Session | Reconciled emulation state (`running`, `name`, `pid`, `started_at`) |
 | `POST /api/nfc/emulate/start` | Session | Body `{name,text}`; starts a persistent Type 4 text-record emulation |
 | `POST /api/nfc/emulate/stop` | Session | Stops the emulation (SIGINT, then SIGKILL after 2 s); idempotent |
-| `GET /api/status` (via `/desktop` redirect) | Session | `desktop.available` reflects whether the wayvnc listener answers |
+| `GET /desktop` | Session | Redirects to `/desktop/` (the noVNC page) |
 | `GET /desktop/...` | Session | Vendored noVNC bundle and WebSocket bridge (`/desktop/websockify`) to `127.0.0.1:5900` |
 
 The static UI is served at `/`, `/ui/index.html`, `/ui/app.js`, and `/ui/styles.css`. Frontend request details are also in `ui/README.md`.

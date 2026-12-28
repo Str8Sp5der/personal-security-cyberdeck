@@ -99,11 +99,31 @@ function renderStatus(data) {
   document.querySelector("#uplink-signal").textContent = Number.isFinite(Number(uplink.signal)) ? `${Math.round(Number(uplink.signal))}%` : "—";
   const internetOkay = uplink.internet === true;
   setPill(document.querySelector("#internet-state"), uplink.connected ? (internetOkay ? "Online" : "No internet") : "Offline", uplink.connected && internetOkay ? "good" : "pending");
+  const signalLevel = Number.isFinite(Number(uplink.signal)) ? Math.min(4, Math.max(1, Math.ceil(Number(uplink.signal) / 25))) : 0;
+  const bars = document.querySelector("#uplink-bars");
+  if (signalLevel > 0) bars.dataset.level = String(signalLevel); else delete bars.dataset.level;
   modeSelect.value = data?.mode === "manual" ? "manual" : "auto";
   document.querySelector("#mode-label").textContent = modeSelect.value === "auto" ? "Automatic" : "Manual";
+
+  document.querySelector("#bar-ap").textContent = ap.ssid ? "Up" : "Down";
+  document.querySelector("#bar-ap-led").className = `led ${ap.ssid ? "good" : "bad"}`;
+  document.querySelector("#bar-uplink").textContent = uplink.connected ? (uplink.ssid || "Up") : "Down";
+  document.querySelector("#bar-up-led").className = `led ${uplink.connected ? (internetOkay ? "good" : "pending") : "bad"}`;
+
   renderClients(clients);
   document.querySelector("#last-updated").textContent = `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
 }
+
+function startClock() {
+  const clock = document.querySelector("#menubar-clock");
+  const tick = () => {
+    clock.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  };
+  tick();
+  window.setInterval(tick, 30000);
+}
+
+startClock();
 
 function renderClients(clients) {
   clientList.replaceChildren();
@@ -469,6 +489,9 @@ document.querySelector("#refresh-button").addEventListener("click", refresh);
 document.querySelector("#scan-button").addEventListener("click", scanNearbyNetworks);
 nfcScanButton.addEventListener("click", scanNfcTag);
 scanSearch.addEventListener("input", renderScanResults);
+document.querySelector("#open-desktop-button").addEventListener("click", () => {
+  showNotice("Remote desktop is not wired yet. The next agent will connect this button to the Pi desktop view.", "pending");
+});
 
 async function bootstrap() {
   try {

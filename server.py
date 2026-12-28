@@ -513,7 +513,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 
     def _json(self, status: int, payload: dict | list, extra_headers: list[tuple[str, str]] | None = None):
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -579,7 +579,8 @@ class Handler(BaseHTTPRequestHandler):
         files = {"/": ("index.html", "text/html; charset=utf-8"),
                  "/ui/index.html": ("index.html", "text/html; charset=utf-8"),
                  "/ui/app.js": ("app.js", "text/javascript; charset=utf-8"),
-                 "/ui/styles.css": ("styles.css", "text/css; charset=utf-8")}
+                 "/ui/styles.css": ("styles.css", "text/css; charset=utf-8"),
+                 "/ui/favicon.svg": ("favicon.svg", "image/svg+xml")}
         if path not in files:
             self._json(HTTPStatus.NOT_FOUND, {"error": "Not found."})
             return
@@ -595,7 +596,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path
-        if path in ("/", "/ui/index.html", "/ui/app.js", "/ui/styles.css"):
+        if path in ("/", "/ui/index.html", "/ui/app.js", "/ui/styles.css", "/ui/favicon.svg"):
             self._serve_static(path)
             return
         try:

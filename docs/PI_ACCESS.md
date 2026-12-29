@@ -64,4 +64,4 @@ Do not create a new key or change the Pi's SSH configuration autonomously. Ask t
 - [ ] Private key exists outside Git and has appropriate filesystem access controls.
 - [ ] Host key is already trusted or independently verified.
 - [ ] Pi address is current.
-- [ ] Work is scoped to the requested task and changes are recorded in `docs/BUILD_JOURNAL.md`.
+- [ ] Work is scoped to the requested task and changes are recorded in [[BUILD_JOURNAL]].

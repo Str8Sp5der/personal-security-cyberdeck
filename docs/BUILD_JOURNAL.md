@@ -4,10 +4,13 @@
 Build a custom, portable security lab around the Raspberry Pi 400. It should provide a private network that works offline and can use authorized internet uplinks, offer useful network and Wi-Fi diagnostics, support NFC experimentation, and eventually have a dedicated Android control center for the Retroid Pocket 5 (and phone).
 
 ## Current design
+
+Detailed runtime design lives in [[ARCHITECTURE]].
+
 - **Main computer:** Raspberry Pi 400 running 64-bit Raspberry Pi OS based on Debian 13 (Trixie).
 - **Optional companion hardware:** Raspberry Pi Zero 2 W. Its GPIO header may be unpopulated; it is not required for the first release.
 - **Wi-Fi adapter:** Netgear Nighthawk AC1900 USB adapter, model A7000. On the current Pi kernel it is detected as `rtw88_8814au`; `wlan1` runs the AP and `wlan0` is the uplink.
-- **NFC:** PN532 module, for supported read/write experiments and authorized emulation tests with tags/cards the builder owns or is explicitly authorized to test. Wiring is not selected yet.
+- **NFC:** PN532 module, for supported read/write experiments and authorized emulation tests with tags/cards the builder owns or is explicitly authorized to test. Wiring is selected (HW-230 board over SPI) — see [[NFC]] for the pin map and current status.
 - **Control device:** Retroid Pocket 5 and phone connect as clients. A future native Android app or explicit compute worker remains optional.
 - **Network use:** `CyberdeckLab` is a separate routed/NAT AP subnet that stays local offline and uses saved authorized uplinks. AP clients may initiate traffic to any reachable uplink device and the internet; unsolicited inbound access from the uplink is not routed to AP clients by default. Wi-Fi security testing is scoped to owned or explicitly authorized networks and devices.
 
@@ -46,26 +49,84 @@ Build a custom, portable security lab around the Raspberry Pi 400. It should pro
 - Helped define the authorized testing scope and the app's likely role.
 
 ## Issue tracker
+
 | ID | Issue | Status | Notes |
 |---|---|---|---|
 | I-01 | Pi 400 OS/version unknown | Resolved | Raspberry Pi OS based on Debian 13 Trixie, 64-bit. |
 | I-02 | A7000 Linux AP/monitor support unknown | Resolved for current roles | Detected as `rtw88_8814au`; `wlan1` AP activation verified. Monitor mode is advertised but no monitor-mode workflow has been exercised yet. |
-| I-03 | PN532 wiring/interface not selected | Open | Identify the exact board and choose I2C/SPI/UART wiring before attaching it. |
+| I-03 | PN532 wiring/interface not selected | Resolved | HW-230 board identified over SPI ([[BUILD_JOURNAL#Entry 31 — HW-230 board identified|entry 31]]–[[BUILD_JOURNAL#Entry 34 — PN532 live SPI detection|34]]); six-wire map in [[NFC]]. |
 | I-04 | Verify AP-client DHCP/DNS/internet and uplink reachability | Verified for baseline | AP client obtained `10.42.0.145`, DNS through `10.42.0.1` and direct home-gateway DNS worked, and HTTPS from the AP client returned 200. Other target services may enforce their own firewall.
 | I-05 | SSH `z` account has passwordless full sudo | Open security debt | Narrow/remove `/etc/sudoers.d/90-cyberdeck-automation` and rotate/revoke the automation SSH key when the service workflow no longer needs it. |
 | I-06 | A7000 USB fit and portable power | Deferred | Add strain relief in the enclosure; measure real load before selecting a battery. |
-| I-07 | noVNC "Unsupported security types (types: 262)" | Resolved | wayvnc TLS creds made neatvnc offer VeNCrypt(19) with only subtype 262 (X509Plain), which noVNC v1.6.0 doesn't implement. Fix: drop `certificate_file`/`private_key_file`, add `relax_encryption=true` → types `[129,5,30]` → ARD(30) + password. Browser connect verified end-to-end (entry 49). Over plain HTTP the ARD path crashes (no `crypto.subtle`); fixed via the `rfb.js` VNC_AUTH preference patch + wayvnc `allow_broken_crypto=true` (entry 52). |
-| I-08 | NFC write path untested against a real tag | Open | Needs an owned plain NTAG21x (or the Kirby Amiibo) on the antenna; route needs no UID prefix. See entry 48 and `docs/NFC.md`. |
-| I-09 | eth0 wired client access — physical plug-in acceptance test pending | Open | Bridge (br0 = eth0 + wlan1/AP, shared DHCP+NAT) verified via netns/veth simulation and a full reboot test, but no physical cable was available. Human must plug a cable into Pi eth0 and confirm: 10.42.0.x lease, `http://10.42.0.1:8080/` reachable, internet works, unplug/replug recycles cleanly, two clients coexist. See entry 51. |
-| I-10 | Undervoltage under load (`0x50000`, recovered) | Open | Pi 400 shows under-voltage latched under VNC/stream load (dmesg cycles every ~6–10 s); ARM clock unaffected, temp 36 °C. Earlier PC-USB-power case was fixed by a MacBook USB-C charger (line 18) — this is a recurrence under load, so the current supply is marginal for streaming. Get a proper 5.1 V/3 A PSU (or low-drop cable), re-check `vcgencmd get_throttled` after swap. See entry 52. |
-| I-11 | No separate cgroup for NFC/Wi-Fi work | Open (minor) | NFC/Wi-Fi share the control center's 20% CPU quota with the WS bridge and desktop proxy; wayvnc is separately capped at 50% CPU / 128M. Fine at current sizes; revisit if guaranteed NFC/Wi-Fi headroom during streaming is wanted (e.g., separate service or CPUWeight tuning). See entry 52. |
+| I-07 | noVNC "Unsupported security types (types: 262)" | Resolved | wayvnc TLS creds made neatvnc offer VeNCrypt(19) with only subtype 262 (X509Plain), which noVNC v1.6.0 doesn't implement. Fix: drop `certificate_file`/`private_key_file`, add `relax_encryption=true` → types `[129,5,30]` → ARD(30) + password. Browser connect verified end-to-end ([[BUILD_JOURNAL#Entry 49 — noVNC desktop verified end-to-end in a real browser; wayvnc security-types root cause found and fixed|entry 49]]). Over plain HTTP the ARD path crashes (no `crypto.subtle`); fixed via the `rfb.js` VNC_AUTH preference patch + wayvnc `allow_broken_crypto=true` ([[BUILD_JOURNAL#Entry 52 — VNC auth chain fix, reboot recovery, and the idle-stop single-shot bug|entry 52]]). |
+| I-08 | NFC write path untested against a real tag | Open | Needs an owned plain NTAG21x (or the Kirby Amiibo) on the antenna; route needs no UID prefix. See [[BUILD_JOURNAL#Entry 48 — noVNC bundle completed and deployed; full RFB handshake over the bridge verified; NFC reader/absent-tag findings\|entry 48]] and [[NFC]]. |
+| I-09 | eth0 wired client access — physical plug-in acceptance test pending | Open | Bridge (br0 = eth0 + wlan1/AP, shared DHCP+NAT) verified via netns/veth simulation and a full reboot test, but no physical cable was available. Human must plug a cable into Pi eth0 and confirm: 10.42.0.x lease, `http://10.42.0.1:8080/` reachable, internet works, unplug/replug recycles cleanly, two clients coexist. See [[BUILD_JOURNAL#Entry 51 — Wired ethernet client access: eth0 bridged into the AP segment (10.42.0.0/24)\|entry 51]]. |
+| I-10 | Undervoltage under load (`0x50000`, recovered) | Open | Pi 400 shows under-voltage latched under VNC/stream load (dmesg cycles every ~6–10 s); ARM clock unaffected, temp 36 °C. Earlier PC-USB-power case was fixed by a MacBook USB-C charger (line 18) — this is a recurrence under load, so the current supply is marginal for streaming. Get a proper 5.1 V/3 A PSU (or low-drop cable), re-check `vcgencmd get_throttled` after swap. See [[BUILD_JOURNAL#Entry 52 — VNC auth chain fix, reboot recovery, and the idle-stop single-shot bug\|entry 52]]. |
+| I-11 | No separate cgroup for NFC/Wi-Fi work | Open (minor) | NFC/Wi-Fi share the control center's 20% CPU quota with the WS bridge and desktop proxy; wayvnc is separately capped at 50% CPU / 128M. Fine at current sizes; revisit if guaranteed NFC/Wi-Fi headroom during streaming is wanted (e.g., separate service or CPUWeight tuning). See [[BUILD_JOURNAL#Entry 52 — VNC auth chain fix, reboot recovery, and the idle-stop single-shot bug\|entry 52]]. |
+
+## Entry index
+
+- [[BUILD_JOURNAL#Entry 1 — Project scope|Entry 1]]
+- [[BUILD_JOURNAL#Entry 2 — OS recommendation|Entry 2]]
+- [[BUILD_JOURNAL#Entry 3 — Physical design goal|Entry 3]]
+- [[BUILD_JOURNAL#Entry 4 — Pi is currently bare|Entry 4]]
+- [[BUILD_JOURNAL#Entry 5 — Direct SSH access and baseline inspection|Entry 5]]
+- [[BUILD_JOURNAL#Entry 6 — A7000 attached|Entry 6]]
+- [[BUILD_JOURNAL#Entry 7 — Power supply diagnosis|Entry 7]]
+- [[BUILD_JOURNAL#Entry 8 — Power supply swapped|Entry 8]]
+- [[BUILD_JOURNAL#Entry 9 — First private AP is active|Entry 9]]
+- [[BUILD_JOURNAL#Entry 10 — Admin access enabled; security debt recorded|Entry 10]]
+- [[BUILD_JOURNAL#Entry 11 — What the AP currently provides|Entry 11]]
+- [[BUILD_JOURNAL#Entry 12 — Uplink internet check|Entry 12]]
+- [[BUILD_JOURNAL#Entry 13 — Uplink profile manager concept|Entry 13]]
+- [[BUILD_JOURNAL#Entry 14 — Automatic uplink clarified|Entry 14]]
+- [[BUILD_JOURNAL#Entry 15 — Lightweight service and resource budget|Entry 15]]
+- [[BUILD_JOURNAL#Entry 16 — Pi Zero 2 W as future node|Entry 16]]
+- [[BUILD_JOURNAL#Entry 17 — Portable power later|Entry 17]]
+- [[BUILD_JOURNAL#Entry 18 — Retroid as a possible companion compute node|Entry 18]]
+- [[BUILD_JOURNAL#Entry 19 — Control center recovery|Entry 19]]
+- [[BUILD_JOURNAL#Entry 20 — Project repository established|Entry 20]]
+- [[BUILD_JOURNAL#Entry 21 — Public repo and agent onboarding docs|Entry 21]]
+- [[BUILD_JOURNAL#Entry 22 — AP settings restart verified|Entry 22]]
+- [[BUILD_JOURNAL#Entry 23 — Pi access guide for future agents|Entry 23]]
+- [[BUILD_JOURNAL#Entry 24 — Sign-in clarity and client visibility|Entry 24]]
+- [[BUILD_JOURNAL#Entry 25 — Hotspot uplink and private subnet clarified|Entry 25]]
+- [[BUILD_JOURNAL#Entry 26 — Network boundary clarified and verified|Entry 26]]
+- [[BUILD_JOURNAL#Entry 27 — Automatic uplink returned to home profile|Entry 27]]
+- [[BUILD_JOURNAL#Entry 28 — Direct uplink-LAN service check|Entry 28]]
+- [[BUILD_JOURNAL#Entry 29 — AP client internet confirmed|Entry 29]]
+- [[BUILD_JOURNAL#Entry 30 — PN532 work started|Entry 30]]
+- [[BUILD_JOURNAL#Entry 31 — HW-230 board identified|Entry 31]]
+- [[BUILD_JOURNAL#Entry 32 — Remote home-network VPN idea captured|Entry 32]]
+- [[BUILD_JOURNAL#Entry 33 — PN532 connector labels corrected|Entry 33]]
+- [[BUILD_JOURNAL#Entry 34 — PN532 live SPI detection|Entry 34]]
+- [[BUILD_JOURNAL#Entry 35 — NFC dashboard deployed|Entry 35]]
+- [[BUILD_JOURNAL#Entry 36 — NFC no-tag response fixed; Amiibo still not detected|Entry 36]]
+- [[BUILD_JOURNAL#Entry 37 — Phone read an emulated NDEF tag|Entry 37]]
+- [[BUILD_JOURNAL#Entry 38 — Desktop-style control center redesign|Entry 38]]
+- [[BUILD_JOURNAL#Entry 39 — Home VPN plan and parallel-agent review|Entry 39]]
+- [[BUILD_JOURNAL#Entry 40 — Remote-desktop branch merged, concurrent-writer conflict|Entry 40]]
+- [[BUILD_JOURNAL#Entry 41 — WebSocket proxy end-to-end pass|Entry 41]]
+- [[BUILD_JOURNAL#Entry 42 — noVNC asset-mapping fix and re-clobber monitor|Entry 42]]
+- [[BUILD_JOURNAL#Entry 43 — NFC panel wired into the dashboard|Entry 43]]
+- [[BUILD_JOURNAL#Entry 44 — emulate/stop 500 traced to a missing global|Entry 44]]
+- [[BUILD_JOURNAL#Entry 45 — Docs refresh for the NFC/desktop surface|Entry 45]]
+- [[BUILD_JOURNAL#Entry 46 — wayvnc-control.service reconciled|Entry 46]]
+- [[BUILD_JOURNAL#Entry 47 — Canonical NFC backend merged, deployed, and verified (NTAG215 write fix + Type 4 rejection)|Entry 47]]
+- [[BUILD_JOURNAL#Entry 48 — noVNC bundle completed and deployed; full RFB handshake over the bridge verified; NFC reader/absent-tag findings|Entry 48]]
+- [[BUILD_JOURNAL#Entry 49 — noVNC desktop verified end-to-end in a real browser; wayvnc security-types root cause found and fixed|Entry 49]]
+- [[BUILD_JOURNAL#Entry 50 — On-demand VNC completion and insecure-context crypto debug|Entry 50]]
+- [[BUILD_JOURNAL#Entry 51 — Wired ethernet client access: eth0 bridged into the AP segment (10.42.0.0/24)|Entry 51]]
+- [[BUILD_JOURNAL#Entry 52 — VNC auth chain fix, reboot recovery, and the idle-stop single-shot bug|Entry 52]]
+
 ## LinkedIn story notes
 - **Working theme:** Building a personal security lab from hardware already on hand, learning by testing, and documenting the process.
 - Capture real milestones, failures, fixes, and lessons as they happen. Avoid claiming a feature works until it has been tested.
 - Keep a short note after each session: what I tried, what happened, what I learned, what AI helped with, and what I verified myself.
 
 ## Next step
-Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control page, and client internet access. Record the assigned address and any failures in Entry 23. Then identify the PN532 board/interface and plan its wiring.
+
+Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control page, and client internet access. Record the assigned address and any failures in [[BUILD_JOURNAL#Entry 23 — Pi access guide for future agents|Entry 23]]. Then identify the PN532 board/interface and plan its wiring.
 ### Entry 2 — OS recommendation
 **Recommendation**
 - Start with the standard **Raspberry Pi OS (64-bit) desktop** image on the Pi 400. This keeps the main cyberdeck a usable desktop while providing the Pi-specific platform and driver ecosystem for the router, PN532, and control-center work.
@@ -227,7 +288,7 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - AI use: performed and recorded the remote checks through the authorized SSH setup; no credentials were logged or added to Git.
 
 ### Entry 23 — Pi access guide for future agents
-- Added `docs/PI_ACCESS.md` with the authorized local SSH command pattern, sibling key/known-host locations, strict host-key verification expectations, and the current `z` account privilege debt.
+- Added [[PI_ACCESS]] with the authorized local SSH command pattern, sibling key/known-host locations, strict host-key verification expectations, and the current `z` account privilege debt.
 - The private key and known-host database remain outside Git. The guide clarifies that a public checkout alone does not grant live Pi access and cloud agents need an owner-approved secure network path and separately provisioned credentials.
 - Skills practiced: documenting secure handoff and separating repository collaboration from device authorization.
 - AI use: wrote a reproducible access guide from the existing trusted SSH configuration without copying key material or passwords into the repository.
@@ -244,7 +305,7 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - The user switched the saved uplink to a phone hotspot while remaining connected to `CyberdeckLab` and reported internet access still worked.
 - Verified on the Pi: the AP uses NetworkManager `ipv4.method=shared`; `wlan1` is `10.42.0.1/24`; the connected client lease is `10.42.0.145`; `wlan0` received `172.20.10.10/28` from the hotspot with default route `172.20.10.1`.
 - Verified dnsmasq listeners on `10.42.0.1:53` and UDP 67. A DNS lookup sent to `10.42.0.1` resolved. The controller reported full uplink connectivity and an HTTPS request succeeded.
-- The user initially described selected upstream-device access, then revised that in Entry 26 to normal outbound access to any reachable uplink device. Entry 26 is the current design direction.
+- The user initially described selected upstream-device access, then revised that in [[BUILD_JOURNAL#Entry 26 — Network boundary clarified and verified|Entry 26]] to normal outbound access to any reachable uplink device. [[BUILD_JOURNAL#Entry 26 — Network boundary clarified and verified|Entry 26]] is the current design direction.
 - The connected device appears in the dashboard as `Unnamed Wi-Fi device` because a friendly hostname was unavailable; its IP and MAC are shown. The client detection path is now confirmed.
 - Skills practiced: tracing private and uplink addressing, DHCP leases, DNS service, and routed connectivity across an uplink change.
 - AI use: checked live NetworkManager, DHCP, DNS, radio, route, and HTTPS state over the trusted SSH path; no home internet shutdown was needed.
@@ -282,7 +343,7 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 
 ### Entry 30 — PN532 work started
 - The user set NFC as the focus for this build session and wants a useful reader feature integrated into the local control center.
-- Added `docs/NFC.md` with an incremental bring-up plan, Pi 400 GPIO physical-pin map, power-off wiring practices, safety boundaries for tag read/write/emulation, and manufacturer references. The exact board model and interface are still unknown; no wiring or capability is claimed as verified.
+- Added [[NFC]] with an incremental bring-up plan, Pi 400 GPIO physical-pin map, power-off wiring practices, safety boundaries for tag read/write/emulation, and manufacturer references. The exact board model and interface are still unknown; no wiring or capability is claimed as verified.
 - Attempted the documented SSH path to the live Pi, but this workspace received a network permission denial. No Pi-side commands or configuration changes were made.
 - Next action: identify the board from front/back photos or printed model and pin labels; then select the matching mode and wire it with the Pi powered off. After reconnecting live Pi access, inspect GPIO interface state and package availability, then build a command-line read probe before touching the web controller.
 - Skills practiced: reading hardware pin maps, interface selection, power and signal-level checks, and sequencing a hardware bring-up.
@@ -290,7 +351,7 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 
 ### Entry 31 — HW-230 board identified
 - The user provided front/back photos showing a blue PN532 `HW-230` board with two mode switches and a small labeled 8-pin connector.
-- The initial photo-based label interpretation and VCC wiring in this entry were wrong; see Entry 33 for the owner's exact pin labels and corrected map. Do not use the earlier mapping.
+- The initial photo-based label interpretation and VCC wiring in this entry were wrong; see [[BUILD_JOURNAL#Entry 33 — PN532 connector labels corrected|Entry 33]] for the owner's exact pin labels and corrected map. Do not use the earlier mapping.
 - Read-only SSH check found Raspberry Pi OS 64-bit and SPI disabled (`raspi-config nonint get_spi` returned `1`). No module wires are attached yet. The existing `/dev/i2c-20` and `/dev/i2c-21` devices do not establish that a usable GPIO I2C bus is enabled.
 - Enabled the standard Pi SPI interface with `raspi-config nonint do_spi 0`; readback returned enabled (`get_spi` returned `0`). No reboot has happened yet. Package metadata shows `python3-spidev` installed and `libnfc-bin` available in Debian Trixie; the reader library choice is deferred until the wired hardware probe.
 - Skills practiced: identifying an interface from board silkscreen, translating SPI signals to physical GPIO pins, and checking bus availability over SSH.
@@ -345,7 +406,7 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - Skills practiced: desktop-shell metaphors translated to web layout, sticky positioning with `scroll-margin-top` jump anchors, CSS-only signal meters, and verifying ID contracts against live DOM queries rather than grepping alone.
 - AI use: drafted the markup/CSS/JS from the design direction, then verified geometry, computed styles, and contract IDs programmatically in a headless browser instead of eyeballing screenshots.
 ### Entry 39 — Home VPN plan and parallel-agent review
-- The user wants CyberdeckLab clients to reach devices on the home LAN (`192.168.1.0/24`) over a VPN while keeping the existing uplink-LAN and internet path. Wrote `docs/VPN.md` as a plan; nothing was installed and no interface, route, module, sysctl, or firewall rule changed.
+- The user wants CyberdeckLab clients to reach devices on the home LAN (`192.168.1.0/24`) over a VPN while keeping the existing uplink-LAN and internet path. Wrote [[VPN]] as a plan; nothing was installed and no interface, route, module, sysctl, or firewall rule changed.
 - Read-only SSH verification on the Pi confirmed the integrator's probe facts and added the fact the plan rests on: `wg` is not installed (`wg: command not found`), `wireguard` and `wireguard-tools` are both candidate `1.0.20210914-3` with nothing installed, and `wireguard.ko.xz` already exists in the running kernel's module tree (`6.18.65+rpt-rpi-v8`). `modprobe -n -v wireguard` resolves it plus four small crypto/tunnel modules, so WireGuard is in-tree for this kernel and needs no DKMS build and no reboot.
 - Also verified live: `wlan0 192.168.1.159/24` with `default via 192.168.1.254`, `wlan1 10.42.0.1/24`, `eth0` down; `ip_forward=1`; `nm-shared-wlan1` masquerading `10.42.0.0/24` with forward policy `accept`; DNS `search attlocal.net`, `nameserver 192.168.1.254`; 3324 MB of 3795 MB available; only `10.42.0.1:8080`, `:22`, `:111`, and `10.42.0.1:53` listening; no VNC/remote-desktop units matched. Four saved profiles exist (`cyberdeck-ap`, the SARI FAMILY netplan profile, `netplan-eth0`, and `uplink-fe23a679` with SSID `iPhone`).
 - Plan conclusion: the Pi as WireGuard **server** for AP clients is the fit, on a new `10.43.0.0/24` so it does not overlap the AP subnet. It needs no home-side configuration, because home-LAN devices already route back to the Pi's `192.168.1.159`; that is also why it works from any uplink, which is the property the feature exists for. Pi-as-WG-**client** is the better shape for "reach home from anywhere" but needs a home endpoint the owner does not have, so it is recorded as a later addition rather than the plan. One subtlety drives the only real design choice: home devices have no route back to `10.43.0.0/24`, so peer source must be masqueraded to the Pi (no home-side config) or a static route added on the AT&T router (real per-peer addresses, needs router admin).
@@ -387,9 +448,9 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - AI use: traced the 500 from journal type-only logging to a one-line fix, verified it twice (repro + full panel test), and recorded the transient honestly instead of claiming a clean run.
 
 ### Entry 45 — Docs refresh for the NFC/desktop surface
-- Updated `docs/ARCHITECTURE.md`: API table now lists all NFC routes (`scan/read/write/emulate start/stop/GET state`), the `/desktop` redirect, the `/desktop/...` noVNC bundle + WS bridge routes, and `desktop.available`; security boundaries now document the `/desktop*` prefix dispatch to the loopback wayvnc listener and the NFC write/emulate exposure with the target-mode UID caveat; deployment assumptions note the optional `/opt/cyberdeck-control/desktop/` bundle.
-- Rewrote the NFC integration section (was scan-only) to describe read/write/emulate, the persistent listener reconciled against `/var/lib/cyberdeck-control/nfc-emulation.json`, NDEF files under `/var/lib/cyberdeck-control/nfc/` at 0600, and the no-clone/no-full-emulation caveats. Updated `docs/NFC.md` status with the verified read/write/emulate state and the two remaining gaps (write round-trip unverified, exact Amiibo emulation blocked by short-UID target mode).
-- Refreshed `docs/HANDOFF.md`: live snapshot now includes the deployed NFC panel, the wayvnc/`/desktop` stack, the merged-build state, and the transient reader miss; code map lists the new server responsibilities; highest-value next work reordered to browser-side verification, write-path test, VPN build, wayvnc persistence, credentials, hardware.
+- Updated [[ARCHITECTURE]]: API table now lists all NFC routes (`scan/read/write/emulate start/stop/GET state`), the `/desktop` redirect, the `/desktop/...` noVNC bundle + WS bridge routes, and `desktop.available`; security boundaries now document the `/desktop*` prefix dispatch to the loopback wayvnc listener and the NFC write/emulate exposure with the target-mode UID caveat; deployment assumptions note the optional `/opt/cyberdeck-control/desktop/` bundle.
+- Rewrote the NFC integration section (was scan-only) to describe read/write/emulate, the persistent listener reconciled against `/var/lib/cyberdeck-control/nfc-emulation.json`, NDEF files under `/var/lib/cyberdeck-control/nfc/` at 0600, and the no-clone/no-full-emulation caveats. Updated [[NFC]] status with the verified read/write/emulate state and the two remaining gaps (write round-trip unverified, exact Amiibo emulation blocked by short-UID target mode).
+- Refreshed [[HANDOFF]]: live snapshot now includes the deployed NFC panel, the wayvnc/`/desktop` stack, the merged-build state, and the transient reader miss; code map lists the new server responsibilities; highest-value next work reordered to browser-side verification, write-path test, VPN build, wayvnc persistence, credentials, hardware.
 - Skills practiced: keeping the API table and prose security boundaries in sync with code rather than with the last deploy; documenting unverified claims as unverified.
 - AI use: diffed every doc claim against the live code and the deployed files before writing, and flagged each remaining gap instead of filling it with a guess.
 
@@ -480,7 +541,7 @@ Join `CyberdeckLab` from a phone or Retroid and verify DHCP, the local control p
 - Bundle identity noted for future work: v1.5.0-style (`vnc.html` entry, no `index.html`; `defaults.json`/`mandatory.json` + `vendor/`); credentials are wired in `app/ui.js` via a click listener on `#noVNC_credentials_button`, not a form submit.
 
 **ARCHITECTURE.md — on-demand lifecycle documented**
-- `docs/ARCHITECTURE.md` updated in place: new "Remote desktop" section (on-demand lifecycle, wayvnc override unit + config, polkit manage-units scoping, `desktop_*` helper list, the routes that start wayvnc, UI pill states Idle/Starting/Streaming, vendored v1.5.0-style noVNC bundle); `POST /api/desktop/start|stop` added to the API table; diagram, Handler bullet, security boundaries, and deployment assumptions refreshed. Verified against code inspection (lifecycle helpers at `server.py` lines 756–927, `desktop_status` at 1420, route dispatch at 1720–1759/1824–1829, pill logic at `ui/app.js` lines 133–143). Desktop state is embedded in `GET /api/status` under the `desktop` key (no separate status endpoint).
+- [[ARCHITECTURE]] updated in place: new "Remote desktop" section (on-demand lifecycle, wayvnc override unit + config, polkit manage-units scoping, `desktop_*` helper list, the routes that start wayvnc, UI pill states Idle/Starting/Streaming, vendored v1.5.0-style noVNC bundle); `POST /api/desktop/start|stop` added to the API table; diagram, Handler bullet, security boundaries, and deployment assumptions refreshed. Verified against code inspection (lifecycle helpers at `server.py` lines 756–927, `desktop_status` at 1420, route dispatch at 1720–1759/1824–1829, pill logic at `ui/app.js` lines 133–143). Desktop state is embedded in `GET /api/status` under the `desktop` key (no separate status endpoint).
 
 **Skills practiced**
 - Origin forwarder design and debugging (two bugs: recv race, Origin injection); noVNC credential mechanics research (click listener vs form submit, v1.5.0 vs v1.6.0 layout); root-cause analysis of the insecure-context crypto failure (tracing the call chain from the console error through LegacyCrypto → AESECBCipher → crypto.subtle); sub-agent dispatch for parallel research and documentation.
@@ -541,7 +602,7 @@ Plug an ethernet cable from the Pi's eth0 into a laptop/phone/second Pi:
 **Date:** Mon Dec 28 2026
 
 **Goal**
-Close the remaining remote-desktop gaps found after entry 51: (a) make noVNC credential submission work over plain HTTP (no TLS), (b) confirm the idle stop actually fires with wayvnc disabled-on-boot, (c) recover cleanly from a full reboot that the ethernet sub-agent's bridge deployment triggered, and (d) record the undervoltage observation seen live in the noVNC status pill.
+Close the remaining remote-desktop gaps found after [[BUILD_JOURNAL#Entry 51 — Wired ethernet client access: eth0 bridged into the AP segment (10.42.0.0/24)|entry 51]]: (a) make noVNC credential submission work over plain HTTP (no TLS), (b) confirm the idle stop actually fires with wayvnc disabled-on-boot, (c) recover cleanly from a full reboot that the ethernet sub-agent's bridge deployment triggered, and (d) record the undervoltage observation seen live in the noVNC status pill.
 
 **The VNC auth chain — four findings, one fix**
 1. *Secure-context insight:* the earlier ARD auth "worked" in the browser only because Chromium treats `127.0.0.1` as a secure context; `http://192.168.1.159/` is not. Over plain HTTP, `window.crypto.subtle` is undefined and the ARD/RSA-AES paths crash. The Type 2 (VNC auth / DES) path is pure-JS LegacyCrypto and works over HTTP.
@@ -551,7 +612,7 @@ Close the remaining remote-desktop gaps found after entry 51: (a) make noVNC cre
 5. *Websocket-mode probe insight (test-harness note):* with `--websocket`, the :5900 listener requires an HTTP upgrade (`GET /`) before the RFB greeting; a raw RFB probe gets zero bytes back. The bridge's `_vnc_handshake()` does this on the client's behalf, so a zero-byte raw probe is not a wayvnc failure.
 
 **Reboot recovery (ethernet sub-agent side effect)**
-The bridge deployment rebooted the Pi once; boot was clean (16:31:10). Post-reboot recovery confirmed br0, dnsmasq, nft `ip nm-shared-br0`, cyberdeck-ap slave attach, control center, wayvnc, and uplink all back. (Details in entry 51 verification.)
+The bridge deployment rebooted the Pi once; boot was clean (16:31:10). Post-reboot recovery confirmed br0, dnsmasq, nft `ip nm-shared-br0`, cyberdeck-ap slave attach, control center, wayvnc, and uplink all back. (Details in [[BUILD_JOURNAL#Entry 51 — Wired ethernet client access: eth0 bridged into the AP segment (10.42.0.0/24)|entry 51]] verification.)
 
 **Idle-stop bug — root cause and fix**
 - *Symptom:* after closing the desktop tab, `systemctl is-active wayvnc` stayed `active` forever; the "on-demand wayvnc stopped after idle" line never appeared in the journal.

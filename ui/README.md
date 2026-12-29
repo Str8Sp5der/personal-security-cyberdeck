@@ -1,5 +1,7 @@
 # Cyberdeck local network dashboard
 
+> Part of the [[Vault-Index|cyberdeck vault]]; see [[ARCHITECTURE]] for the full API and [[BUILD_JOURNAL]] for history.
+
 Static, dependency-free dashboard assets for the local control service. It is designed for phones and the Retroid Pocket 5 and should be served from the same origin as the API at `http://10.42.0.1:8080`.
 
 ## Security and behavior

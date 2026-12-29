@@ -71,7 +71,7 @@ All routes are same-origin at `http://10.42.0.1:8080`. Login creates an HttpOnly
 | `GET /desktop` | Session | Redirects to `/desktop/` (the noVNC page) |
 | `GET /desktop/...` | Session | Vendored noVNC bundle and WebSocket bridge (`/desktop/websockify`) to `127.0.0.1:5900` |
 
-The static UI is served at `/`, `/ui/index.html`, `/ui/app.js`, and `/ui/styles.css`. Frontend request details are also in `ui/README.md`.
+The static UI is served at `/`, `/ui/index.html`, `/ui/app.js`, and `/ui/styles.css`. Frontend request details are also in [[../ui/README|ui/README.md]].
 
 ## Remote desktop
 
@@ -81,7 +81,7 @@ The Pi's own screen is served over VNC through the controller, so the whole desk
 
 wayvnc is not always on. It is installed but `systemctl disable`d, so it does not start at boot; the control center starts it the first time the desktop is opened and stops it again after a quiet period, so an idle deck is not carrying a VNC server.
 
-**`wayvnc.service`** (override unit at `/etc/systemd/system/wayvnc.service`, shadowing the package unit): `Type=simple`, `User=z`, Wayland/Labwc session, `MemoryMax=128M`, `CPUQuota=50%`, `ProtectSystem=strict`, `PrivateTmp`. Its config lives at `/etc/wayvnc/config`: loopback only (`127.0.0.1:5900`), `enable_auth=true` with a VNC password, `relax_encryption=true`, and no TLS certs — which makes wayvnc offer `[rsa-aes256, rsa-aes128, apple-dh]` and noVNC pick ARD(30) + password (see BUILD_JOURNAL entry 49 for why the old TLS-cred config failed).
+**`wayvnc.service`** (override unit at `/etc/systemd/system/wayvnc.service`, shadowing the package unit): `Type=simple`, `User=z`, Wayland/Labwc session, `MemoryMax=128M`, `CPUQuota=50%`, `ProtectSystem=strict`, `PrivateTmp`. Its config lives at `/etc/wayvnc/config`: loopback only (`127.0.0.1:5900`), `enable_auth=true` with a VNC password, `relax_encryption=true`, and no TLS certs — which makes wayvnc offer `[rsa-aes256, rsa-aes128, apple-dh]` and noVNC pick ARD(30) + password (see BUILD_JOURNAL [[BUILD_JOURNAL#Entry 49 — noVNC desktop verified end-to-end in a real browser; wayvnc security-types root cause found and fixed|entry 49]] for why the old TLS-cred config failed).
 
 **Polkit rule** (`/etc/polkit-1/rules.d/49-cyberdeck-control.rules`, deployed from `deploy/49-cyberdeck-control.rules`): the `cyberdeck-control` user may invoke `org.freedesktop.systemd1.manage-units` only for `wayvnc.service`, and only with verbs `start`, `stop`, or `restart`. It cannot reload, mask, preset, or touch any other unit.
 
@@ -108,7 +108,7 @@ The bundle at `/opt/cyberdeck-control/desktop/` is a vendored noVNC v1.5.0-style
 
 ## NFC integration
 
-The PN532 is an HW-230/ITEAD-style board and is verified communicating as `PN532 v1.6` over SPI. See [`NFC.md`](NFC.md) for the pin map and bring-up record. Beyond the bounded scan, the controller exposes read (Type 2 dump or Type 4 NDEF file), write (one text record, Type 2 or Type 4 depending on the detected tag), and Type 4 text-record emulation (`nfc-emulate-forum-tag4` on a generated TLV file). Emulation is a persistent listener process reconciled against `/var/lib/cyberdeck-control/nfc-emulation.json`, so it survives a service restart; NDEF files are written under `/var/lib/cyberdeck-control/nfc/` with 0600 permissions. Do not claim generic card cloning or full tag-type emulation: supported behavior depends on the tag type and the PN532's target mode (target mode exposes only a short UID, so exact 7-byte-UID tags such as Amiibos cannot be replicated). Do not claim write-path verification for a tag type until a known tag of that type has been written and read back.
+The PN532 is an HW-230/ITEAD-style board and is verified communicating as `PN532 v1.6` over SPI. See [[NFC]] for the pin map and bring-up record. Beyond the bounded scan, the controller exposes read (Type 2 dump or Type 4 NDEF file), write (one text record, Type 2 or Type 4 depending on the detected tag), and Type 4 text-record emulation (`nfc-emulate-forum-tag4` on a generated TLV file). Emulation is a persistent listener process reconciled against `/var/lib/cyberdeck-control/nfc-emulation.json`, so it survives a service restart; NDEF files are written under `/var/lib/cyberdeck-control/nfc/` with 0600 permissions. Do not claim generic card cloning or full tag-type emulation: supported behavior depends on the tag type and the PN532's target mode (target mode exposes only a short UID, so exact 7-byte-UID tags such as Amiibos cannot be replicated). Do not claim write-path verification for a tag type until a known tag of that type has been written and read back.
 
 ## Security boundaries
 

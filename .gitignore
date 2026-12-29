@@ -8,3 +8,6 @@ credentials.json
 *.log
 .DS_Store
 Thumbs.db
+
+# Obsidian workspace state; the vault content itself is committed
+.obsidian/

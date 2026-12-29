@@ -2,14 +2,14 @@
 
 Status: **plan, not built**. Nothing was installed, no interface, route, sysctl, or firewall rule was changed on the Pi. Every Pi-side fact below was checked with read-only SSH commands on 2026-12-27 (see [Verification record](#verification-record)). Build order is at the end.
 
-This answers the idea captured in journal Entry 32 (remote home-network VPN) and item 7 of the handoff list: while the deck is running, a client on CyberdeckLab should also be able to reach devices on the owner's home LAN (192.168.1.0/24), without giving up the existing uplink-LAN and internet access.
+This answers the idea captured in journal [[BUILD_JOURNAL#Entry 32 — Remote home-network VPN idea captured|entry 32]] (remote home-network VPN) and item 7 of the handoff list: while the deck is running, a client on CyberdeckLab should also be able to reach devices on the owner's home LAN (192.168.1.0/24), without giving up the existing uplink-LAN and internet access.
 
 ## Goal and current state
 
 Today the AP is NetworkManager `ipv4.method=shared`. Clients get `10.42.0.x/24`, the Pi at `10.42.0.1` is their gateway and DNS server, and `nm-shared-wlan1` masquerades AP-client traffic out whichever uplink is active. That means:
 
-- AP client -> internet: works (verified, journal Entry 29).
-- AP client -> active uplink LAN: works, with the Pi as source (verified for the home gateway's DNS service, journal Entry 28).
+- AP client -> internet: works (verified, journal [[BUILD_JOURNAL#Entry 29 — AP client internet confirmed|entry 29]]).
+- AP client -> active uplink LAN: works, with the Pi as source (verified for the home gateway's DNS service, journal [[BUILD_JOURNAL#Entry 28 — Direct uplink-LAN service check|entry 28]]).
 - AP client -> a *different* LAN than the current uplink: no path. At home, an AP client reaches home devices only because home happens to be the uplink. Away from home it reaches the hotspot/school LAN, not home.
 
 That last gap is the requirement. Note it is narrower than "VPN from anywhere": the plan below keeps the deck's own AP model and adds one tunnel from the Pi back to the home LAN.
@@ -140,7 +140,7 @@ Each step states what changes persistently. Steps 1-4 are the minimum useful tun
 4. **Create `wg0` and test one peer.** `/etc/wireguard/wg0.conf` with `Address = 10.43.0.1/24`, `ListenPort = <chosen>`, and one `[Peer]`. Bring up with `sudo wg-quick up wg0`. Verify: `wg show` lists the peer with a recent `latest handshake` after the client connects, and `ping 10.43.0.1` from the peer succeeds. This is the first real check that the whole chain works.
 5. **Add forwarding and masquerade for home reach.** nftables table `cyberdeck-vpn` per the shape above, plus masquerade of `10.43.0.0/24` toward `wlan0` if option (1) is chosen. Verify from the peer: `ping 192.168.1.254` succeeds and a known home-LAN service answers. Record the exact `nft` ruleset in the journal.
 6. **Make it survive reboot.** `wg-quick@wg0.service` enabled, and a persistent `net.ipv4.ip_forward=1` in `/etc/sysctl.d/` *only if* O-3 shows it is not already persistent. Verify across one reboot: interface up, peer handshake returns, control center still active on `10.42.0.1:8080`, AP still serving clients.
-7. **Add the remaining peers and document.** One `[Peer]` block each, distinct `AllowedIPs`. Add the client-side config template to `docs/VPN.md` with placeholders. Update `docs/ARCHITECTURE.md` (new interface, new subnet, new forward table) and `README.md` if setup changes. Record verified vs planned in the journal.
+7. **Add the remaining peers and document.** One `[Peer]` block each, distinct `AllowedIPs`. Add the client-side config template to [[VPN]] with placeholders. Update [[ARCHITECTURE]] (new interface, new subnet, new forward table) and `README.md` if setup changes. Record verified vs planned in the journal.
 
 Rollback at any point: `sudo wg-quick down wg0`, `sudo rmmod wireguard`, `sudo apt-get remove wireguard wireguard-tools`, delete `/etc/wireguard/`. Nothing in the AP, dnsmasq, DHCP, or `nm-shared-wlan1` path is touched, so rollback cannot disturb existing uplink-LAN or internet access.
 

@@ -4,7 +4,7 @@ A staged, documented build of a Raspberry Pi 400 based portable security lab. Th
 
 ## For contributors and agents
 
-Read [`AGENTS.md`](AGENTS.md) first for change and safety expectations, then [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the current service and API design. The [build journal](docs/BUILD_JOURNAL.md) is the project record for verified state, decisions, issues, learning, and AI use.
+Read [[../AGENTS|AGENTS.md]] first for change and safety expectations, then [[ARCHITECTURE]] for the current service and API design. The [[BUILD_JOURNAL]] is the project record for verified state, decisions, issues, learning, and AI use.
 
 ## Hardware and current state
 
@@ -20,11 +20,11 @@ Read [`AGENTS.md`](AGENTS.md) first for change and safety expectations, then [`d
 - `server.py` — small Python standard-library HTTP/API service
 - `ui/` — dependency-free browser interface
 - `deploy/` — systemd unit and narrowly scoped Polkit rule
-- `docs/ARCHITECTURE.md` — runtime, API, and deployment assumptions
-- `docs/PI_ACCESS.md` — authorized local SSH access and trust boundaries
-- `docs/NFC.md` — PN532 identification, wiring map, and staged software plan
-- `docs/HANDOFF.md` — current state and next-agent starting point
-- `docs/BUILD_JOURNAL.md` — build log and issue tracker
+- [[ARCHITECTURE]] — runtime, API, and deployment assumptions
+- [[PI_ACCESS]] — authorized local SSH access and trust boundaries
+- [[NFC]] — PN532 identification, wiring map, and staged software plan
+- [[HANDOFF]] — current state and next-agent starting point
+- [[BUILD_JOURNAL]] — build log and issue tracker
 
 ## Security and scope
 
